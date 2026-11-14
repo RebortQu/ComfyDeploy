@@ -1,0 +1,8 @@
+{
+  "url": "https://api.cnb.cool/ai-models/Comfy-Org/Qwen-Image-2.1/-/git/contents/diffusion_models/qwen_image_2.1_bf16.safetensors?ref=main",
+  "status": 401,
+  "response": {
+    "errcode": 16,
+    "errmsg": "The task will not run because the user is not logged in."
+  }
+}

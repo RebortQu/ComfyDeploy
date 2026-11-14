@@ -1,0 +1,5 @@
+```bash
+wget -c 模型下载链接 -P 模型放置路径`
+例如：
+wget -c https://huggingface.co/Comfy-Org/ACE-Step_ComfyUI_repackaged/resolve/main/all_in_one/ace_step_v1_3.5b.safetensors -P ./models/checkpoints/
+```
