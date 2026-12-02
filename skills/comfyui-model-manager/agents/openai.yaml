@@ -1,4 +1,0 @@
-interface:
-  display_name: "ComfyUI 模型管理"
-  short_description: "核实 CNB 来源并按清单批量下载或精确删除 ComfyUI 模型"
-  default_prompt: "使用 $comfyui-model-manager 整理模型资料，核实 CNB 来源并生成可执行清单。"

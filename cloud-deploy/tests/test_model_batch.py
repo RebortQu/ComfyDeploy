@@ -8,8 +8,8 @@ import unittest
 from unittest import mock
 
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
-MODULE_PATH = ROOT / "skills" / "comfyui-model-manager" / "scripts" / "model_batch.py"
+DEPLOY_ROOT = pathlib.Path(__file__).resolve().parents[1]
+MODULE_PATH = DEPLOY_ROOT / "scripts" / "model_batch.py"
 SPEC = importlib.util.spec_from_file_location("model_batch", MODULE_PATH)
 model_batch = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(model_batch)
@@ -26,13 +26,11 @@ def entry(filename, data, directory="models/checkpoints", component="checkpoint"
         "size_bytes": len(data),
         "sha256": sha,
         "source_verification": {
-            "original_url": f"https://huggingface.co/example/repo/resolve/main/{filename}",
+            "original_url": f"https://cnb.cool/example/repo/-/blob/main/{filename}",
             "cnb_file_url": f"https://cnb.cool/example/repo/-/blob/main/{filename}",
             "verified_at": "2026-10-20T00:00:00Z",
             "evidence": {
-                "method": "sha256",
-                "original_sha256": sha,
-                "cnb_sha256": sha,
+                "method": "cnb-lfs-sha256",
             },
         },
     }
@@ -118,6 +116,121 @@ class ModelBatchTests(unittest.TestCase):
         write_manifest(path, [bad])
         with self.assertRaises(model_batch.BatchError):
             model_batch.load_tasks([path])
+
+    def test_public_file_page_matches_manifest(self):
+        item = entry("test.bin", b"data")
+        verification = item["source_verification"]
+        path = write_manifest(self.manifests / "mirror.models.json", [item])
+        self.assertEqual(4, model_batch.load_tasks([path])[0].size_bytes)
+
+        verification["cnb_file_url"] = "https://cnb.cool/other/repo/-/blob/main/test.bin"
+        write_manifest(path, [item])
+        with self.assertRaisesRegex(model_batch.BatchError, "CNB 文件页"):
+            model_batch.load_tasks([path])
+
+    def test_legacy_manifest_uses_cnb_download_metadata(self):
+        item = entry("test.bin", b"data")
+        verification = item["source_verification"]
+        verification["original_url"] = "https://huggingface.co/example/repo/resolve/main/test.bin"
+        verification["evidence"]["method"] = "sha256"
+        path = write_manifest(self.manifests / "legacy.models.json", [item])
+        self.assertEqual(4, model_batch.load_tasks([path])[0].size_bytes)
+
+    def test_verification_timestamp_accepts_powershell_precision(self):
+        item = entry("test.bin", b"data")
+        verification = item["source_verification"]
+        verification["verified_at"] = "2026-11-23T10:18:28.2937205+00:00"
+        path = write_manifest(self.manifests / "timestamp.models.json", [item])
+        self.assertEqual(1, len(model_batch.load_tasks([path])))
+
+        verification["verified_at"] = "2026-11-23T10:18:28.2937205"
+        write_manifest(path, [item])
+        with self.assertRaisesRegex(model_batch.BatchError, "verified_at"):
+            model_batch.load_tasks([path])
+
+    def test_cnb_manifest_checks_mapped_path_and_probe_without_pointer(self):
+        item = entry("model.bin", b"data")
+        verification = item["source_verification"]
+        verification["original_url"] = "https://huggingface.co/example/repo/resolve/main/model.bin"
+        verification["cnb_file_url"] = "https://cnb.cool/ai-models/example/repo/-/blob/main/model.bin"
+        item["url"] = item["url"].replace("cnb.cool/example/", "cnb.cool/ai-models/example/")
+        probe = {
+            "url": item["url"],
+            "checked_at": "2026-10-19T00:00:00Z",
+            "status": 206,
+            "content_range": "bytes 0-3/4",
+            "content_type": "application/octet-stream",
+            "bytes_read": 4,
+        }
+        verification["evidence"] = {
+            "method": "cnb-lfs-sha256",
+            "entry_probe": probe,
+        }
+        path = write_manifest(self.manifests / "cnb-entry.models.json", [item])
+        self.assertEqual(4, model_batch.load_tasks([path])[0].size_bytes)
+
+        probe["content_range"] = "bytes 0-3/5"
+        write_manifest(path, [item])
+        with self.assertRaisesRegex(model_batch.BatchError, "范围探测证据"):
+            model_batch.load_tasks([path])
+
+        probe["content_range"] = "bytes 0-3/4"
+        probe["url"] = item["url"].replace("/ai-models/", "/")
+        write_manifest(path, [item])
+        with self.assertRaisesRegex(model_batch.BatchError, "范围探测证据"):
+            model_batch.load_tasks([path])
+
+        probe["url"] = item["url"]
+        verification["original_url"] = verification["original_url"].replace("/main/", "/dev/")
+        write_manifest(path, [item])
+        with self.assertRaisesRegex(model_batch.BatchError, "仓库、ref 与路径"):
+            model_batch.load_tasks([path])
+
+    def test_source_probe_reads_only_prefix_and_uses_range_total(self):
+        url = entry("test.bin", b"data")["url"]
+        transport = model_batch.HTTPTransport()
+        response = mock.MagicMock(url=url, status=206, headers={
+            "Content-Type": "application/octet-stream",
+            "Content-Range": "bytes 0-3/1000",
+            "Content-Length": "4",
+        })
+        response.read.return_value = b"data"
+        transport.opener = mock.MagicMock()
+        transport.opener.open.return_value.__enter__.return_value = response
+
+        observation = transport.probe_entry(url, length=4)
+        self.assertEqual(1000, observation["size_bytes"])
+        self.assertEqual(206, observation["status"])
+        response.read.assert_called_once_with(4)
+
+        response.read.reset_mock()
+        response.status = 200
+        with self.assertRaisesRegex(model_batch.BatchError, "HTTP 206"):
+            transport.probe_entry(url, length=4)
+        response.read.assert_not_called()
+
+    def test_verify_sources_compares_exact_sizes_before_accepting_batch(self):
+        first = entry("a.bin", b"first")
+        second = entry("b.bin", b"second")
+        path = write_manifest(self.manifests / "verify.models.json", [first, second])
+        with mock.patch.object(model_batch.HTTPTransport, "probe_entry",
+                               side_effect=[{"status": 206, "size_bytes": 5},
+                                            {"status": 206, "size_bytes": 6}]) as probe:
+            report = model_batch.verify_sources([path])
+        self.assertEqual("success", report["status"])
+        self.assertEqual([mock.call(first["url"]), mock.call(second["url"])],
+                         probe.call_args_list)
+        self.assertEqual(2, len(report["verified"]))
+        self.assertEqual(second["sha256"], report["verified"][1]["sha256"])
+
+        with mock.patch.object(model_batch.HTTPTransport, "probe_entry",
+                               return_value={"status": 206, "size_bytes": 6}) as probe:
+            report = model_batch.verify_sources([path])
+        self.assertEqual("failed", report["status"])
+        self.assertEqual("models/checkpoints/a.bin", report["failure"]["item"]["file"])
+        self.assertEqual([], report["verified"])
+        probe.assert_called_once_with(first["url"])
+        self.assertFalse((self.comfy / "models").exists())
 
     def test_download_then_verified_skip_and_delete(self):
         data = b"small model content\0\1"

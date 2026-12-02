@@ -1,21 +1,20 @@
-# ComfyUI 模型管理技能执行计划
+# ComfyUI 模型管理执行计划
 
-状态：规划稿，尚未开始实现。  
+历史设计稿。现行流程见 [项目操作指南](model-management/README.md)。  
 日期：2026-10-20。  
-工作目录：`E:\StableDiffusion\云端\有关cloudstudio`。
+工作目录：`D:\StableDiffusion\云端\有关cloudstudio`。
 
 ## 1. 已确认的目标与运行方式
 
-将“理解用户提供的模型资料 → 选择模型文件 → 核实下载地址与存放位置 → 生成模型信息文件 → 批量下载或删除”整理成一个可复用的 Codex skill。
+将“理解用户提供的模型资料 → 选择模型文件 → 核实下载地址与存放位置 → 生成模型信息文件 → 批量下载或删除”整理成项目内可复用的文档和脚本。
 
 用户已确认：
 
 1. Windows 本地负责整理信息、生成文件；下载与删除脚本在 Linux 云端／Cloud Studio 运行。
 2. 传给脚本的“多个目录”是存放模型信息文件的目录。脚本扫描其中的清单，再操作清单列出的模型。
-3. 自动查找并切换到 CNB 下载来源，无须用户另行要求；切换前核实模型版本、精度和文件一致性。找不到对应文件、无法核实一致性或无法取得有效 CNB 下载入口时，立即终止本次全部操作并告诉用户原因，不回退到原来源，也不替换为其他模型或精度。
+3. 按模型名称、相关文本内容和链接定位 CNB 文件。生成下载清单时，记录 CNB 文件参数和稳定下载入口。
 4. 输入只有官方模板时，即使模板中的模型名称和链接包含精度信息，也不视为用户指定精度；只要用户没有额外提供精度要求，就默认选择对应模型仓库中最高精度的适用版本。
-5. 在当前项目内部署 git-cnb；它能够覆盖的 CNB 操作优先使用它，不在网站上重复操作。
-6. 本轮仅制定执行计划；不部署 git-cnb，不创建正式 skill 和执行脚本，不下载或删除模型。
+5. 模型管理文档放在当前项目内，按下载来源分别维护核验操作。具体命令见 [CNB 来源规程](model-management/references/cnb.md)。
 
 拟采用的实现选择：JSON 模型清单、递归扫描清单目录、两个 Bash 入口共用 Python 3 标准库辅助程序。这些属于本计划的建议默认值，并非用户已经指定的格式。
 
@@ -28,7 +27,7 @@
 - 执行过程中出现失败时，立即停止当前操作和全部后续操作。报告失败发生前已经完成的下载／删除、当前未完成项及尚未执行项；终止不代表自动撤销已经完成的操作，也不自动清理未完成的 `.part` 文件。
 - 终止报告至少包含操作阶段、相关清单／组件／文件、具体原因和需要补齐或修正的内容。脚本以非零状态退出；缺失条件修复后，由用户重新发起执行，不自动重试、改用其他来源或恢复后续任务。
 
-## 2. 技能接受的输入
+## 2. 项目接受的输入
 
 ### 2.1 官方模板中的说明文字
 
@@ -44,9 +43,9 @@
 
 1. 提取文件候选、来源、组件和位置。
 2. 区分同一模型的精度变体与不同用途的模型。
-3. 检查模板信息和仓库内容是否一致。
+3. 查看模板和仓库的名称、说明和链接。
 4. 按精度规则选出一套所需组件。
-5. 自动查找各组件对应的 CNB 文件，核实一致性及有效下载入口；任一项找不到或无法核实，按第 1.1 节终止。
+5. 按模型名称、相关文本内容和链接查找各组件的 CNB 文件，取得有效下载入口。任一项找不到或无法核实，按第 1.1 节终止。
 6. 全部必要组件通过核实后，生成正式清单，并在对话中展示“文件名、CNB 下载链接、位置”的可读表格。
 
 Guide、Report Issue 等说明链接用于理解背景，不作为模型下载项，也不触发更新 ComfyUI 等附带操作。
@@ -55,7 +54,7 @@ Guide、Report Issue 等说明链接用于理解背景，不作为模型下载�
 
 例如用户给出一个明确的 safetensors 下载链接和 `models/checkpoints/`：
 
-- 保留指定文件及存放位置，自动查找并切换到经核实的 CNB 下载来源；原链接仅作为识别文件和核对一致性的依据。
+- 保留指定文件及存放位置，用原链接定位 CNB 文件页并获取下载链接。需要生成正式清单时，再核验下载入口。
 - 文件链接已经明确选中了某个版本时，视为用户的文件选择；即使链接指向 INT8，也不自行替换成 BF16。
 - 用户另行要求“换最高精度”时，才重新在同版本组件中选择。
 - 文件名或位置确实无法从链接、页面和输入中确定时，立即终止本次全部操作，告诉用户缺失项及原因。
@@ -64,7 +63,7 @@ Guide、Report Issue 等说明链接用于理解背景，不作为模型下载�
 
 - 仓库页：识别任务需要的模型族，再查找组件及精度候选。
 - 文件页：解析到真正的下载入口，不把 HTML 页面当模型下载链接。
-- 两种输入均须完成 CNB 查找与核实；不能确定必要组件或找不到对应文件时，按第 1.1 节终止。
+- 两种输入都可用于定位 CNB 文件并获取下载链接。需要生成正式清单时，若无法确定必要组件或找不到对应文件，按第 1.1 节终止。
 
 ## 3. 精度选择规则
 
@@ -105,60 +104,27 @@ FP16 与 BF16 的指数位、有效数字位分配不同，不能建立无条件
 
 ### 3.3 用户示例的预期结果
 
-以用户给出的基础版 Qwen-Image-2.1 为例，默认选择以下文件。下表保留原链接供识别和一致性核对；正式清单的下载地址必须替换为核实后的 CNB 入口：
+以用户给出的基础版 Qwen-Image-2.1 为例，默认选择以下文件。下表保留原链接供定位文件；正式清单的下载地址必须替换为核实后的 CNB 入口：
 
-| 组件 | 文件名 | 相对 ComfyUI 根目录的位置 | 原始核对地址（非最终下载来源） |
+| 组件 | 文件名 | 相对 ComfyUI 根目录的位置 | 输入链接 |
 | --- | --- | --- | --- |
 | 扩散模型 | qwen_image_2.1_bf16.safetensors | models/diffusion_models/ | [Hugging Face 下载](https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/diffusion_models/qwen_image_2.1_bf16.safetensors) |
 | 文本编码器 | qwen3vl_8b_bf16.safetensors | models/text_encoders/ | [Hugging Face 下载](https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/text_encoders/qwen3vl_8b_bf16.safetensors) |
 | VAE | qwen_image_2.1_vae_bf16.safetensors | models/vae/ | [Hugging Face 下载](https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/vae/qwen_image_2.1_vae_bf16.safetensors) |
 
-即使模板直接提供 Hugging Face 文件下载地址，也必须自动查找并切换 CNB。三个组件全部找到对应 CNB 文件、通过一致性核实并取得有效下载入口后，才生成正式清单；任一组件未满足条件就终止本次全部操作并报告原因。Hugging Face 与 ModelScope 均不作为失败后的自动备用下载来源。
+即使模板直接提供 Hugging Face 文件下载地址，也必须自动查找并切换 CNB。三个组件全部找到对应 CNB 文件并取得有效下载入口后，才生成正式清单；任一组件未满足条件就终止本次全部操作并报告原因。Hugging Face 与 ModelScope 均不作为失败后的自动备用下载来源。
 
 本次已核对官方模型卡与目录。当前仓库还包含 Turbo、提示词增强等文件；这些不属于本例基础工作流默认所需的三个组件。[官方模型卡](https://huggingface.co/Comfy-Org/Qwen-Image-2.1)
 
-这些原始地址是规划示例，不代表已完成 CNB 匹配、模型下载、文件校验或 ComfyUI 推理验证。本计划不填写尚未核实的 CNB 地址。
+这些原始地址是规划示例。核验和执行状态以本次任务记录为准。
 
 ## 4. 模型信息文件
 
 建议每套模型生成一个 UTF-8 编码的 `*.models.json`，例如：
 
-`model-info/qwen-image-2.1-bf16.models.json`
+`cloud-deploy/model-info/qwen-image-2.1-bf16.models.json`
 
-核心字段：
-
-| 字段 | 用途 |
-| --- | --- |
-| schema_version | 清单格式版本 |
-| name | 这套模型的名称 |
-| files | 此套模型需要的文件列表 |
-| files[].component | diffusion_model、text_encoder、vae 等组件角色 |
-| files[].filename | 实际保存的文件名 |
-| files[].url | 已核实有效的 CNB 下载入口 |
-| files[].directory | 相对于 ComfyUI 根目录的存放目录 |
-| files[].precision | 文件的存储精度／量化标签，未知时不猜测 |
-| files[].source_verification | 原始核对来源、选用的 CNB 来源及文件一致性的核实依据 |
-
-有可靠数据时补充 `source_repo`、`revision`、`repo_path`、`size_bytes`、`sha256` 和链接核实时间。可选元数据不通过估算补齐；若缺失数据导致无法证明文件一致性或通过必要校验，必须终止，不能以“字段可省略”为由继续。
-
-一个文件条目的字段示意如下，尖括号内容仅为说明性占位符，不能保存为正式清单或交给批处理执行：
-
-```json
-{
-  "component": "diffusion_model",
-  "filename": "qwen_image_2.1_bf16.safetensors",
-  "url": "<核实后的有效 CNB 下载入口>",
-  "directory": "models/diffusion_models",
-  "precision": "bf16",
-  "source_verification": {
-    "original_url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/diffusion_models/qwen_image_2.1_bf16.safetensors",
-    "cnb_file_url": "<已核实的 CNB 文件页或固定版本文件标识>",
-    "evidence": "<实际取得的文件一致性核实依据>"
-  }
-}
-```
-
-正式清单只允许完整、已核实、可执行的内容。任一必要组件或有效 CNB 下载入口缺失，立即终止本次操作并报告原因；不输出部分正式清单，不写入 `pending`／“待补全”条目，也不使用空链接或占位符绕过校验。
+当前清单字段、值的来源与本地解析命令见 [清单格式](model-management/references/manifest-format.md)。下载完整性检查使用 CNB 提供的精确字节数与 SHA-256。发布正式清单前先核实全套必要文件。
 
 路径处理：
 
@@ -171,63 +137,28 @@ FP16 与 BF16 的指数位、有效数字位分配不同，不能建立无条件
 
 JSON 是脚本读取的唯一正式清单。对话中的中文表格用于审阅，避免另外维护一份可能失去同步的 Markdown 清单。
 
-## 5. git-cnb 在本地项目中的部署与使用
+## 5. 下载来源
 
-### 5.1 当前调研结果
-
-git-cnb 是使用 Go 编写的 CNB 命令行工具，项目介绍列出了 `download` 命令；不能仅凭这个命令名称认定它能只列目录或导出下载链接。[项目主页](https://cnb.cool/looc/git-cnb)
-
-官方安装脚本面向 Linux／macOS，默认涉及 `~/.cnb/bin` 和 shell 配置；当前项目所在的 Windows 不能直接套用该安装流程。`go.mod` 声明 Go 1.23.3，Windows 构建与运行尚未验证。[安装脚本](https://cnb.cool/looc/git-cnb/-/git/raw/main/install.sh)、[go.mod](https://cnb.cool/looc/git-cnb/-/git/raw/main/go.mod)
-
-### 5.2 未来实施步骤
-
-1. 将用户指定项目放到当前项目的 `tools/git-cnb/`，记录具体版本／提交及来源。
-2. 检查源码、构建方式及当前机器已有运行环境，避免执行会顺带修改全局 shell 配置的一键安装。
-3. 验证可否在 Windows 直接构建并运行；如可行，产物放在本项目工具目录，通过明确路径调用。
-4. 如果 Windows 不可用，先检查是否已有可用 Linux／WSL 环境；需要新增环境时，给出具体缺口与可选方案，不以“部署工具”为由扩展到安装整套运行环境。
-5. 验证以下四项能力，再确定实际适配方式。
-
-| 待验证能力 | 成功标准 |
-| --- | --- |
-| 读取仓库目录 | 能取到指定版本、指定目录下的文件列表 |
-| 读取文件元信息 | 能取得文件路径、大小，及可得的 LFS OID |
-| 获取下载入口 | 能取得可用于下载模型内容的地址，且不会先下载整个大模型 |
-| 稳定提取输出 | 有结构化输出，或存在能够可靠适配的明确字段 |
-
-无论用户提供哪个平台的链接，都自动执行 CNB 查找与核实流程；输入本身就是 CNB 时，核实该来源即可。优先检查用户提供的 CNB 仓库，再通过工具、官方接口或网页查找与原仓库及文件对应的候选，按第 5.3 节的能力优先级执行；没有候选就终止本次全部操作并报告原因。
-
-对候选逐一核实同一模型版本、用途、组件、精度及文件内容。相同仓库名、文件名或大小不能单独证明内容一致；有可靠 SHA-256／LFS 对象摘要时按其核对，并保留原来源、CNB 来源和实际核实依据。没有足够依据证明一致、候选之间的差异无法消除，或找不到有效 CNB 下载入口时，立即终止本次全部操作；不回退原来源，不跳过该组件，也不输出不完整的正式清单。输入本身为 CNB 时，记录该文件的身份及下载入口核实依据，不强制寻找另一个平台的副本。
-
-### 5.3 工具使用优先级与链接保存
-
-1. git-cnb 已验证能够完成的步骤，直接使用它。
-2. 若它缺少必要能力，检查 CNB 官方 API／Git 元数据接口能否补齐。
-3. 只有工具与接口无法完成的具体步骤，才使用网页获取信息，并说明缺失能力。
-
-区分仓库网页、`tree/blob` 文件页、`/-/lfs/…?name=…` 下载入口和最终重定向地址。优先保存可重新解析的入口，以及仓库／版本／文件路径，不把一次请求得到的临时 CDN 地址视为永久地址。
-
-CNB 官方问题记录说明过 contents API 的 `lfs_download_url` 与后续下载服务之间的关系，也涉及认证请求头；这能支持后续验证方向，但不能证明每个公开网页下载入口都需要令牌或永久有效。[CNB 官方问题记录](https://cnb.cool/cnb/feedback/-/issues/2802)
-
-如果具体接口要求认证，沿用用户已有配置或正常的凭据配置方式；令牌不写进模型信息文件。认证未通过，或仅有网页链接但尚未取得有效下载入口时，立即终止本次全部操作，告诉用户原因；不生成含“待补全”条目的正式清单，也不继续处理其他任务。
+CNB 文件页、稳定下载入口和下载参数按 [CNB 来源规程](model-management/references/cnb.md)核实。每个必要组件均通过后发布清单。
 
 ## 6. 批量下载脚本
 
-使用入口为 `download.sh`；共用的 Python 3 辅助程序负责解析 JSON、路径处理和任务去重，实际下载继续使用 wget。Linux 运行依赖限定为 Bash、Python 3 和 wget；辅助程序尽量只用标准库。
+使用入口为 `cloud-deploy/scripts/download.sh`；共用的 Python 3 辅助程序负责解析 JSON、路径处理和任务去重，实际下载继续使用 wget。Linux 运行依赖限定为 Bash、Python 3 和 wget；辅助程序尽量只用标准库。
 
-以下为拟定用法，脚本尚未创建：
+从项目根目录运行。实际部署和预检见 [云端用法](model-management/references/cloud-usage.md)。
 
 ```bash
 # 多个模型信息文件
-bash download.sh --comfy-root /workspace/ComfyUI \
+bash cloud-deploy/scripts/download.sh --comfy-root /workspace/ComfyUI \
   a.models.json b.models.json
 
 # 多个清单目录，也可与单个文件混合
-bash download.sh --comfy-root /workspace/ComfyUI \
-  ./model-info/image ./model-info/audio extra.models.json
+bash cloud-deploy/scripts/download.sh --comfy-root /workspace/ComfyUI \
+  cloud-deploy/model-info/image cloud-deploy/model-info/audio extra.models.json
 
 # 只展示展开后的下载任务
-bash download.sh --dry-run --comfy-root /workspace/ComfyUI \
-  ./model-info
+bash cloud-deploy/scripts/download.sh --dry-run --comfy-root /workspace/ComfyUI \
+  cloud-deploy/model-info
 ```
 
 执行规则：
@@ -245,22 +176,22 @@ bash download.sh --dry-run --comfy-root /workspace/ComfyUI \
 
 用户演示中的 `wget -c URL -P 目录` 保留为基本下载思路。正式脚本还需控制实际文件名和部分文件状态。GNU Wget 明确说明 `-c` 无法自行证明本地内容是远端文件的正确前缀，因此续传与完整性验证必须分开处理。[GNU Wget 手册](https://www.gnu.org/software/wget/manual/wget.html)
 
-检查 HTTP 错误、异常的小响应、HTML 错误页及 LFS 指针；发现任一问题即终止本次全部操作并报告原因，不能将其报告为完成的模型。没有可靠摘要时不声称已完成密码学完整性校验；若因此无法满足文件身份或必要完整性验证要求，同样终止，不降低验证要求继续。
+检查 HTTP 错误、异常的小响应、HTML 错误页及 LFS 指针；发现任一问题即终止本次全部操作并报告原因，不能将其报告为完成的模型。没有可靠摘要时不声称已完成密码学完整性校验；若因此无法验证下载文件的完整性，同样终止，不降低验证要求继续。
 
 ## 7. 批量删除脚本
 
-使用入口为 `delete.sh`，接受与下载脚本相同的清单文件／清单目录参数。
+使用入口为 `cloud-deploy/scripts/delete.sh`，接受与下载脚本相同的清单文件／清单目录参数。
 
-拟定用法：
+从项目根目录运行。
 
 ```bash
 # 预览指定清单中模型文件的删除范围
-bash delete.sh --dry-run --comfy-root /workspace/ComfyUI \
-  a.models.json ./model-info/old
+bash cloud-deploy/scripts/delete.sh --dry-run --comfy-root /workspace/ComfyUI \
+  a.models.json cloud-deploy/model-info/old
 
 # 删除这些清单明确列出的模型文件
-bash delete.sh --comfy-root /workspace/ComfyUI \
-  a.models.json ./model-info/old
+bash cloud-deploy/scripts/delete.sh --comfy-root /workspace/ComfyUI \
+  a.models.json cloud-deploy/model-info/old
 ```
 
 执行规则：
@@ -279,53 +210,30 @@ bash delete.sh --comfy-root /workspace/ComfyUI \
 
 共享模型边界：同一个 VAE／文本编码器可能被多套工作流使用。按清单删除就是删除该路径对应的实际文件；第一版不建立“已安装模型所有权”数据库，也不能保证发现其他目录、清单或工作流的全部引用。预览显示目标文件及本次已知引用，用户如需保留共享文件，应从本次删除集合排除。不能声称“删除一套模型不会影响其他工作流”。
 
-## 8. 预计交付结构
+## 8. 项目文档与脚本
 
-```text
-有关cloudstudio/
-├── 作者说明.txt                         现有输入
-├── qwen2.1.txt                          现有输入
-├── ComfyUI模型管理技能-执行计划.md         本计划
-├── tools/
-│   ├── git-cnb/                         用户指定项目的源码
-│   └── bin/                             经验证可用的本地工具产物
-├── skills/
-│   └── comfyui-model-manager/
-│       ├── SKILL.md                      输入、精度选择、来源和操作规则
-│       ├── agents/openai.yaml            技能显示信息
-│       ├── references/
-│       │   ├── precision-and-sources.md  精度及来源处理细则
-│       │   └── manifest-format.md        模型清单格式
-│       └── scripts/
-│           ├── download.sh              Linux 下载入口
-│           ├── delete.sh                Linux 删除入口
-│           └── model_batch.py           两个入口共用的处理程序
-└── model-info/
-    └── qwen-image-2.1-bf16.models.json   全部 CNB 来源核实通过后生成的示例清单
-```
-
-结构是实施草案，避免为尚未用到的能力添加空目录。Linux 使用时带上两份 `.sh`、共用辅助程序及所需清单；整理好的清单可直接使用，无须在云端再部署 git-cnb。
-
-技能正文保持精简，较长的精度说明和清单规范放入 references；把确定性处理放入 scripts。先在当前项目完成技能和验收，再安装到实际使用的 Codex skills 目录并核实能够被发现。当前输入文件保持原样。
+- [项目操作指南](model-management/README.md) 和 [参考文档](model-management/references/) 在 `model-management/`。
+- 下载和删除的入口与共用 Python 程序在 `cloud-deploy/scripts/`。
+- 正式清单在 `cloud-deploy/model-info/`，行为和云端验收测试在 `cloud-deploy/tests/`。部署时上传整个 `cloud-deploy/`。
 
 ## 9. 分阶段执行与验收
 
 | 阶段 | 工作 | 完成标准 |
 | --- | --- | --- |
 | 1. 固定输入输出约定 | 确定清单格式、路径含义、目录扫描与来源规则 | 给出能表达用户示例三个组件的字段样例；未核实的占位样例不可执行 |
-| 2. 部署并核实 git-cnb | 项目内获取源码，验证本地运行与四项能力 | 清楚列出 CLI 已支持和需补充的步骤，不以安装成功代替能力验证 |
-| 3. 整理模型信息流程 | 编写 skill 的识别、精度选择、来源核实和输出规则 | 官方模板与极简链接在全项 CNB 核实通过后生成正确清单；任一项失败即终止，不生成部分清单 |
-| 4. 编写批处理程序 | 实现两个 .sh 入口及共用处理程序 | 多文件、多目录、中文及空格路径都能处理 |
-| 5. 验证实际行为 | 使用临时目录、小文件与本地模拟响应验证下载／删除 | 续传、失败、冲突和删除边界具有明确结果 |
-| 6. 技能验证与交付 | 检查技能格式、独立行为评审、提供云端用法 | 全项通过后交付完整技能、工具、CNB 清单及执行说明；必需项未通过时终止并报告，不以占位或部分清单冒充交付成功 |
+| 2. 核实下载来源 | 按名称、页面文本和链接定位 CNB 文件，从稳定链接和入口响应记录下载参数 | 各组件的 CNB 下载参数和入口响应均有记录 |
+| 3. 整理模型信息流程 | 编写项目内的识别、精度选择、来源核实和输出规则 | 官方模板与极简链接在全项核实通过后生成正确清单 |
+| 4. 编写批处理程序 | 实现两个 Bash 入口及共用处理程序 | 支持多个文件、多个目录、中文及空格路径 |
+| 5. 验证实际行为 | 使用临时目录、小文件与模拟响应验证下载／删除 | 验证续传、失败、冲突和删除边界 |
+| 6. 项目验证与交付 | 检查文档链接、清单格式与脚本行为 | 文档命令可重复执行，云端验收状态有明确记录 |
 
 关键验收用例：
 
 1. 用户示例有 BF16／INT8 候选时，默认选择基础版的三个 BF16 文件；三个组件的 CNB 来源全部核实通过后才输出正式清单。
-2. 明确给出 INT8 文件链接与路径时，保留该文件及位置，自动切换到核实后的 CNB 来源；找不到对应文件即终止。
+2. 明确给出 INT8 文件链接与路径时，保留该文件及位置，获取对应的 CNB 下载链接。找不到对应文件时，报告缺失项。
 3. BF16／FP16 并存、精度未知、仅有量化版本时，按规则处理并记录依据。
 4. 仓库包含 Turbo、PE、ControlNet 等其他用途文件时，不扩大当前基础工作流清单。
-5. Hugging Face 等非 CNB 输入自动查找并切换到经核实的 CNB 来源；找不到对应文件、无法证明一致或无法取得有效入口时，整次操作立即终止，报告具体原因，不回退原来源。
+5. Hugging Face 文件链接直接映射到 CNB 文件页。生成下载清单时，按 [CNB 来源规程](model-management/references/cnb.md)记录 CNB 下载参数和入口探测结果。
 6. CNB `blob` 页正确解析为下载入口；文件名不变成哈希或带查询参数的名称。
 7. 多个清单和嵌套清单目录能展开并去重；两个清单引用同一 VAE，只执行一次。
 8. 同目标路径的不同内容在任何写入前被识别为冲突，终止整批并返回非零状态。
@@ -340,15 +248,6 @@ bash delete.sh --comfy-root /workspace/ComfyUI \
 
 测试先使用临时样本与小文件；真实模型只核实元数据和下载入口。大型模型完整下载与 ComfyUI 推理是另外的运行验证，只有实际执行后才报告通过。
 
-## 10. 进入实现前的剩余事项
+## 10. 云端验收
 
-需求层面已经具备编写第一版的条件，无须再补问已确认的三个问题。
-
-剩余技术事项在实施中验证：
-
-- git-cnb 是否能够在本机 Windows 环境运行，以及是否能只提取元数据和下载入口。
-- 所需 CNB 接口是否要求认证。
-- 云端实际 ComfyUI 根目录与依赖是否可用；根目录可在运行脚本时传入，不必现在写死。
-- JSON 与共用辅助程序采用本计划建议；如果用户希望直接手工编辑其他格式，再在实施前调整。
-
-本轮交付仅此计划。开始实现后，再依次完成工具部署、技能编写、示例清单、下载／删除脚本与行为验证。
+真实 Linux／Cloud Studio 的验证依赖实际目标环境及其网络。命令和必要依赖见 [云端用法](model-management/references/cloud-usage.md)。

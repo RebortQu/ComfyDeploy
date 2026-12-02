@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 
 
 HEX256 = re.compile(r"[0-9a-f]{64}\Z")
+CNB_BLOB = re.compile(r"(/.+)/-/blob/([^/]+)/(.+)")
+HF_FILE = re.compile(r"/([^/]+/[^/]+)/(?:resolve|blob)/([^/]+)/(.+)")
 CHUNK = 1024 * 1024
 MAX_MANIFEST_BYTES = 16 * CHUNK
 MAX_STATE_BYTES = 64 * 1024
@@ -112,6 +114,34 @@ def digest_field(obj, key):
     return value
 
 
+def verification_timestamp(obj, key):
+    value = text_field(obj, key)
+    # Python 3.10 accepts millisecond or microsecond precision only.
+    value = re.sub(r"(?<=\d{2}:\d{2}:\d{2})[.,]([0-9]+)(?=Z$|[+-])",
+                   lambda fraction: "." + fraction[1][:6].ljust(6, "0"), value)
+    try:
+        timestamp = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if timestamp.utcoffset() is not None:
+            return timestamp
+    except ValueError:
+        pass
+    fail(f"{key} 必须是带时区的 ISO 8601 日期时间。")
+
+
+def validate_entry_probe(probe, url, verified_at, size):
+    if not isinstance(probe, dict):
+        fail("缺少 CNB 下载入口的范围探测证据。")
+    probed_at = verification_timestamp(probe, "checked_at")
+    prefix_length = min(4096, size)
+    if (probe.get("url") != url or type(probe.get("status")) is not int
+            or probe["status"] != 206 or type(probe.get("bytes_read")) is not int
+            or probe["bytes_read"] != prefix_length
+            or probe.get("content_range") != f"bytes 0-{prefix_length - 1}/{size}"
+            or "text/html" in text_field(probe, "content_type").lower()
+            or probed_at > verified_at):
+        fail("范围探测证据的地址、日期、HTTP 206 响应或字节数与清单不符。")
+
+
 def relative_directory(value):
     if "\\" in value or ":" in value or value.startswith("/"):
         fail("directory 必须是相对于 ComfyUI 根目录的 POSIX 目录。")
@@ -167,9 +197,9 @@ def parse_task(entry, manifest):
         fail("size_bytes 必须是来源核实得到的正整数。")
     url = text_field(entry, "url")
     parsed = https_url(url, "下载入口", cnb=True)
-    match = re.fullmatch(r"/.+/-/lfs/([0-9a-f]{64})", parsed.path)
+    match = re.fullmatch(r"(/.+)/-/lfs/([0-9a-f]{64})", parsed.path)
     query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
-    if (not match or match.group(1) != sha or set(query) != {"name"}
+    if (not match or match.group(2) != sha or set(query) != {"name"}
             or len(query["name"]) != 1
             or pathlib.PurePosixPath(query["name"][0]).name != filename):
         fail("下载入口必须是与 sha256 一致的 CNB /-/lfs/<SHA256>?name=<文件名> 稳定入口。")
@@ -177,30 +207,29 @@ def parse_task(entry, manifest):
     if not isinstance(verification, dict):
         fail("缺少 source_verification 对象。")
     original = text_field(verification, "original_url")
-    original_parsed = https_url(original, "原始核对来源")
-    https_url(text_field(verification, "cnb_file_url"), "CNB 文件标识", cnb=True)
-    verified_at = text_field(verification, "verified_at")
-    try:
-        timestamp = datetime.datetime.fromisoformat(verified_at.replace("Z", "+00:00"))
-        if timestamp.tzinfo is None:
-            raise ValueError("missing timezone")
-    except ValueError:
-        fail("verified_at 必须是带时区的 ISO 8601 日期时间。")
+    original_parsed = https_url(original, "输入链接")
+    page = https_url(text_field(verification, "cnb_file_url"), "CNB 文件页", cnb=True)
+    page_match = CNB_BLOB.fullmatch(page.path)
+    if (not page_match or page_match.group(1) != match.group(1)
+            or urllib.parse.unquote(page_match.group(3).rsplit("/", 1)[-1]) != filename):
+        fail("CNB 文件页必须对应下载入口所在仓库和条目的文件名。")
+    verified_at = verification_timestamp(verification, "verified_at")
     evidence = verification.get("evidence")
     if not isinstance(evidence, dict):
         fail("source_verification.evidence 必须是对象。")
     method = evidence.get("method")
-    if method == "sha256":
-        if any(digest_field(evidence, key) != sha
-               for key in ("original_sha256", "cnb_sha256")):
-            fail("原始来源、CNB 和清单的 SHA-256 不一致。")
-    elif method == "cnb-lfs-sha256":
-        if original_parsed.hostname.lower() != "cnb.cool":
-            fail("cnb-lfs-sha256 仅适用于原输入就是 CNB 的情况。")
-        if digest_field(evidence, "cnb_sha256") != sha:
-            fail("CNB LFS 摘要与清单 SHA-256 不一致。")
-    else:
-        fail("核实依据必须是 sha256 或 cnb-lfs-sha256，文件名和大小不能单独证明一致。")
+    if method not in ("sha256", "cnb-lfs-sha256"):
+        fail("核实依据必须是 sha256 或 cnb-lfs-sha256。")
+    if method == "cnb-lfs-sha256":
+        if original_parsed.hostname == "huggingface.co":
+            source_match = HF_FILE.fullmatch(original_parsed.path)
+            if (not source_match or page_match.groups() !=
+                    ("/ai-models/" + source_match[1], source_match[2], source_match[3])):
+                fail("CNB 文件页必须和输入地址的仓库、ref 与路径匹配。")
+        elif original_parsed.hostname != "cnb.cool":
+            fail("cnb-lfs-sha256 适用于 CNB 输入或已核实的 Hugging Face 地址映射。")
+        if original_parsed.hostname == "huggingface.co" or "entry_probe" in evidence:
+            validate_entry_probe(evidence.get("entry_probe"), url, verified_at, size)
     return Task(component, filename, directory, url, sha, size, precision, [str(manifest)])
 
 
@@ -435,11 +464,17 @@ class HTTPTransport:
         self.opener = urllib.request.build_opener(HTTPSRedirect())
 
     def probe(self, task, length, expected_prefix_sha256=None):
+        return self.probe_entry(task.url, length, expected_size=task.size_bytes,
+                                expected_prefix_sha256=expected_prefix_sha256)
+
+    def probe_entry(self, url, length=4096, *, expected_size=None, expected_prefix_sha256=None):
+        """Read a bounded prefix. Without a known size, require a Content-Range total."""
+        https_url(url, "下载入口", cnb=True)
         end = length - 1
         request = urllib.request.Request(
-            task.url,
+            url,
             headers={"Range": f"bytes=0-{end}", "Accept-Encoding": "identity",
-                     "User-Agent": "comfyui-model-manager/1"})
+                     "User-Agent": "comfyui-model-batch/1"})
         try:
             with self.opener.open(request, timeout=30) as response:
                 https_url(response.url, "实际下载地址")
@@ -449,16 +484,26 @@ class HTTPTransport:
                     fail("CNB 下载入口返回 HTML 页面。")
                 if response.headers.get("Content-Encoding", "identity") != "identity":
                     fail("下载响应含内容编码，无法核实原始对象。")
+                content_range = response.headers.get("Content-Range")
                 if status == 206:
-                    expected = f"bytes 0-{end}/{task.size_bytes}"
-                    if response.headers.get("Content-Range") != expected:
+                    byte_range = re.fullmatch(r"bytes 0-([0-9]+)/([0-9]+)", content_range or "")
+                    if not byte_range:
+                        fail("CNB 范围响应缺少准确的 Content-Range 总大小。")
+                    returned_end, size = map(int, byte_range.groups())
+                    length = min(length, size)
+                    if size <= 0 or returned_end != length - 1:
+                        fail("CNB 范围响应与请求区间不一致。")
+                    if expected_size is not None and size != expected_size:
                         fail("CNB 范围响应与清单大小或请求区间不一致。")
                     if response.headers.get("Content-Length") not in (None, str(length)):
                         fail("CNB 范围响应长度不正确。")
                 elif status == 200:
                     if expected_prefix_sha256 is not None:
                         fail("远端不支持安全的范围续传，保留部分文件并停止。")
-                    if response.headers.get("Content-Length") != str(task.size_bytes):
+                    if expected_size is None:
+                        fail("源核验需要 HTTP 206 和准确的 Content-Range 总大小。")
+                    size = expected_size
+                    if response.headers.get("Content-Length") != str(size):
                         fail("下载响应未提供与清单一致的完整大小。")
                 else:
                     fail(f"CNB 下载入口返回 HTTP {status}。")
@@ -476,7 +521,15 @@ class HTTPTransport:
                 if expected_prefix_sha256 is not None \
                         and digest.hexdigest() != expected_prefix_sha256:
                     fail("本地部分文件不是当前 CNB 对象的正确前缀，禁止拼接。")
+                return {"status": status, "content_range": content_range, "size_bytes": size,
+                        "content_type": content_type, "bytes_read": length}
+        except urllib.error.HTTPError as exc:
+            exc.close()
+            fail(f"CNB 下载入口返回 HTTP {exc.code}。")
         except (urllib.error.URLError, OSError) as exc:
+            if getattr(getattr(exc, "reason", exc), "winerror", None) == 10013:
+                fail("当前终端建立 CNB HTTPS 连接时被拒绝（WinError 10013）。",
+                     fix="在可以访问 CNB 文件服务及其 HTTPS 重定向的终端重跑核验。")
             fail(f"CNB 下载入口核实失败: {exc}")
 
     def _wget(self, task, output_fd, offset=0):
@@ -727,7 +780,37 @@ def execute_delete(root, task):
 def require_linux():
     if not LOCK_SUPPORTED:
         fail("实际下载和删除仅支持 Linux；当前系统可使用 --dry-run 进行只读预检。",
-             fix="将 scripts 目录及正式清单复制到具有 Bash、Python 3、GNU wget 的 Linux 云端运行。")
+             fix="将 cloud-deploy 整个目录复制到 Linux 云端，从该目录运行部署脚本。")
+
+
+def verify_sources(inputs):
+    report = {"operation": "verify-sources", "status": "failed", "verified": []}
+    current = None
+    try:
+        tasks = load_tasks(inputs)
+        transport = HTTPTransport()
+        for current in tasks:
+            observation = transport.probe_entry(current.url)
+            if observation["size_bytes"] != current.size_bytes:
+                fail(f"CNB 对象为 {observation['size_bytes']} 字节，"
+                     f"清单要求 {current.size_bytes} 字节。")
+            report["verified"].append({
+                "file": current.relative,
+                "url": current.url,
+                "sha256": current.sha256,
+                **observation,
+            })
+    except (BatchError, OSError) as exc:
+        report["failure"] = {
+            "item": current.describe() if current else getattr(exc, "item", None),
+            "reason": str(exc),
+            "fix": getattr(exc, "fix", None),
+        }
+        return report
+    report["status"] = "success"
+    report["verified_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat(
+        timespec="seconds")
+    return report
 
 
 def run_batch(operation, comfy_root, inputs, *, dry_run=False, transport=None):
@@ -787,14 +870,21 @@ def run_batch(operation, comfy_root, inputs, *, dry_run=False, transport=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("download", "delete"))
-    parser.add_argument("--comfy-root", required=True,
+    parser.add_argument("operation", choices=("download", "delete", "verify-sources"))
+    parser.add_argument("--comfy-root",
                         help="已存在的 ComfyUI 根目录，清单 directory 相对此目录")
     parser.add_argument("--dry-run", action="store_true",
                         help="全量只读预检；下载预览会联网核实入口，删除预览不联网")
     parser.add_argument("inputs", nargs="+", help="*.models.json 文件或递归扫描的清单目录")
     args = parser.parse_args(argv)
-    report = run_batch(args.operation, args.comfy_root, args.inputs, dry_run=args.dry_run)
+    if args.operation == "verify-sources":
+        if args.comfy_root is not None or args.dry_run:
+            parser.error("verify-sources 已是只读核验，无须 --comfy-root 或 --dry-run。")
+        report = verify_sources(args.inputs)
+    else:
+        if args.comfy_root is None:
+            parser.error("download 和 delete 需要 --comfy-root。")
+        report = run_batch(args.operation, args.comfy_root, args.inputs, dry_run=args.dry_run)
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 1 if report["status"] == "failed" else 0
 

@@ -1,0 +1,29 @@
+default_permissions = "model-run"
+
+[permissions.model-run]
+description = "日常核验模型来源和写入正式清单"
+extends = ":read-only"
+
+[permissions.model-run.filesystem.":workspace_roots"]
+"." = "read"
+"cloud-deploy/model-info" = "write"
+"cloud-deploy/scripts" = "read"
+"cloud-deploy/tests" = "read"
+"model-management" = "read"
+"evidence" = "read"
+"AGENTS.md" = "read"
+".codex" = "read"
+
+[permissions.rules-maintenance]
+description = "维护项目规则、脚本和测试"
+extends = ":read-only"
+
+[permissions.rules-maintenance.filesystem.":workspace_roots"]
+"." = "read"
+"cloud-deploy/model-info" = "read"
+"cloud-deploy/scripts" = "write"
+"cloud-deploy/tests" = "write"
+"model-management" = "write"
+"evidence" = "read"
+"AGENTS.md" = "write"
+".codex" = "read"
