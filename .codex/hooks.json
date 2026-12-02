@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "git -c \"alias.codex-stop=!python3 -I -B .codex/hooks/stop_commit.py\" codex-stop",
+            "commandWindows": "git -c \"alias.codex-stop=!py -3 -I -B .codex/hooks/stop_commit.py\" codex-stop",
+            "statusMessage": "检查 agent- 分支并提交改动"
+          }
+        ]
+      }
+    ]
+  }
+}
