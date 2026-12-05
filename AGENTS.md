@@ -10,6 +10,7 @@
 
 ## 工作范围
 
+- 用户提供一个或多个 ComfyUI 扩展插件的 GitHub 仓库链接时，按给定顺序阅读各仓库 README，依照[插件安装规程](model-management/references/custom-nodes.md)生成一个 `cloud-deploy/custom_nodes/*.sh`。优先按 README 的安装或依赖说明编写，缺少说明时才使用仓库顶层的 `requirements.txt`。README 要求安装的模型按下文生成正式清单，并由插件脚本调用 `scripts/download.sh`。
 - Windows 本地负责识别模型组件、选择精度、核实来源、生成和检查清单。Linux／Cloud Studio 负责按清单实际下载或删除模型。
 - 生成清单、演示命令或执行 `--dry-run` 不代表已下载模型。只有用户要求下载或删除时，才执行相应实际操作。
 - 处理官方模板、仓库或文件链接时，识别同一工作流所需的全部组件。未指定精度时，在同版本、同用途且兼容的候选中选择适用的较高精度；用户明确指定的文件与位置应保留。

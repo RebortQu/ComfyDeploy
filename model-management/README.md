@@ -2,10 +2,11 @@
 
 Windows 本地负责整理资料和生成清单。Linux／Cloud Studio 按清单下载或删除模型。批处理接受单个清单文件，也可以递归扫描清单目录。
 
-部署时上传项目中的 [cloud-deploy/](../cloud-deploy/)。其中的 `scripts/`、`model-info/` 和 `tests/` 分别存放批处理脚本、正式清单和首次云端验收所需的测试。
+部署时上传项目中的 [cloud-deploy/](../cloud-deploy/)。其中的 `scripts/`、`model-info/` 和 `tests/` 分别存放批处理脚本、正式清单和首次云端验收所需的测试。为插件生成的 Bash 安装脚本放在 `custom_nodes/`。
 
 ## 选择操作
 
+- 收到 ComfyUI 扩展插件的 GitHub 仓库链接时，按[插件安装规程](references/custom-nodes.md)阅读 README，生成这一批插件的安装脚本及所需模型清单。
 - 整理模板、仓库页或具体文件链接时，先读 [精度与来源](references/precision-and-sources.md)。
 - 生成或检查 `*.models.json` 时，读 [清单格式](references/manifest-format.md)。
 - 下载、删除或部署到云端时，按 [云端用法](references/cloud-usage.md) 调用项目的 Bash 入口。

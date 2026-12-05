@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "name": "Qwen-Image-2.1 BF16 and INT8 ConvRot",
+  "name": "Qwen-Image-2.1 BF16",
   "files": [
     {
       "component": "diffusion_model",
@@ -13,7 +13,7 @@
       "source_verification": {
         "original_url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/diffusion_models/qwen_image_2.1_bf16.safetensors",
         "cnb_file_url": "https://cnb.cool/ai-models/Comfy-Org/Qwen-Image-2.1/-/blob/main/diffusion_models/qwen_image_2.1_bf16.safetensors",
-        "verified_at": "2026-11-29T21:58:40+08:00",
+        "verified_at": "2026-12-05T22:04:44+08:00",
         "evidence": {
           "method": "cnb-lfs-sha256",
           "entry_probe": {
@@ -23,31 +23,11 @@
             "content_range": "bytes 0-4095/14230280616",
             "content_type": "application/octet-stream",
             "bytes_read": 4096
-          }
-        }
-      }
-    },
-    {
-      "component": "diffusion_model",
-      "filename": "qwen_image_2.1_int8_convrot.safetensors",
-      "directory": "models/diffusion_models",
-      "precision": "int8_convrot",
-      "url": "https://cnb.cool/ai-models/Comfy-Org/Qwen-Image-2.1/-/lfs/cb74113cb03faecd79611b01fd7fd642f0aa60d6f0b95086abee214d75eaa57d?name=qwen_image_2.1_int8_convrot.safetensors",
-      "size_bytes": 7256783064,
-      "sha256": "cb74113cb03faecd79611b01fd7fd642f0aa60d6f0b95086abee214d75eaa57d",
-      "source_verification": {
-        "original_url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/diffusion_models/qwen_image_2.1_int8_convrot.safetensors",
-        "cnb_file_url": "https://cnb.cool/ai-models/Comfy-Org/Qwen-Image-2.1/-/blob/main/diffusion_models/qwen_image_2.1_int8_convrot.safetensors",
-        "verified_at": "2026-11-29T21:58:41+08:00",
-        "evidence": {
-          "method": "cnb-lfs-sha256",
-          "entry_probe": {
-            "url": "https://cnb.cool/ai-models/Comfy-Org/Qwen-Image-2.1/-/lfs/cb74113cb03faecd79611b01fd7fd642f0aa60d6f0b95086abee214d75eaa57d?name=qwen_image_2.1_int8_convrot.safetensors",
-            "checked_at": "2026-11-29T21:58:41+08:00",
-            "status": 206,
-            "content_range": "bytes 0-4095/7256783064",
-            "content_type": "application/octet-stream",
-            "bytes_read": 4096
+          },
+          "entry_probe_reuse": {
+            "reason": "Current terminal CNB HTTPS connection was refused (WinError 10013). Reused the existing HTTP 206 record for the exact stable URL under references/cnb.md; the CNB file page and download link were verified again for this request.",
+            "record_manifest": "cloud-deploy/model-info/qwen-image-2.1.models.json",
+            "record_git_commit": "c5ae4f4509603f9e6a229821fe86d5e54d2b2b96"
           }
         }
       }
@@ -63,7 +43,7 @@
       "source_verification": {
         "original_url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/text_encoders/qwen3vl_8b_bf16.safetensors",
         "cnb_file_url": "https://cnb.cool/ai-models/Comfy-Org/Qwen-Image-2.1/-/blob/main/text_encoders/qwen3vl_8b_bf16.safetensors",
-        "verified_at": "2026-11-29T21:58:41+08:00",
+        "verified_at": "2026-12-05T22:04:44+08:00",
         "evidence": {
           "method": "cnb-lfs-sha256",
           "entry_probe": {
@@ -73,31 +53,11 @@
             "content_range": "bytes 0-4095/17534334616",
             "content_type": "application/octet-stream",
             "bytes_read": 4096
-          }
-        }
-      }
-    },
-    {
-      "component": "text_encoder",
-      "filename": "qwen3vl_8b_int8_convrot.safetensors",
-      "directory": "models/text_encoders",
-      "precision": "int8_convrot",
-      "url": "https://cnb.cool/ai-models/Comfy-Org/Qwen-Image-2.1/-/lfs/8bfd0f6e12abf2d2d697ecc888e5e90b0d6741d6708f05799f53afa560452e8f?name=qwen3vl_8b_int8_convrot.safetensors",
-      "size_bytes": 9350798360,
-      "sha256": "8bfd0f6e12abf2d2d697ecc888e5e90b0d6741d6708f05799f53afa560452e8f",
-      "source_verification": {
-        "original_url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/text_encoders/qwen3vl_8b_int8_convrot.safetensors",
-        "cnb_file_url": "https://cnb.cool/ai-models/Comfy-Org/Qwen-Image-2.1/-/blob/main/text_encoders/qwen3vl_8b_int8_convrot.safetensors",
-        "verified_at": "2026-11-29T21:58:41+08:00",
-        "evidence": {
-          "method": "cnb-lfs-sha256",
-          "entry_probe": {
-            "url": "https://cnb.cool/ai-models/Comfy-Org/Qwen-Image-2.1/-/lfs/8bfd0f6e12abf2d2d697ecc888e5e90b0d6741d6708f05799f53afa560452e8f?name=qwen3vl_8b_int8_convrot.safetensors",
-            "checked_at": "2026-11-29T21:58:41+08:00",
-            "status": 206,
-            "content_range": "bytes 0-4095/9350798360",
-            "content_type": "application/octet-stream",
-            "bytes_read": 4096
+          },
+          "entry_probe_reuse": {
+            "reason": "Current terminal CNB HTTPS connection was refused (WinError 10013). Reused the existing HTTP 206 record for the exact stable URL under references/cnb.md; the CNB file page and download link were verified again for this request.",
+            "record_manifest": "cloud-deploy/model-info/qwen-image-2.1.models.json",
+            "record_git_commit": "c5ae4f4509603f9e6a229821fe86d5e54d2b2b96"
           }
         }
       }
@@ -113,7 +73,7 @@
       "source_verification": {
         "original_url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/vae/qwen_image_2.1_vae_bf16.safetensors",
         "cnb_file_url": "https://cnb.cool/ai-models/Comfy-Org/Qwen-Image-2.1/-/blob/main/vae/qwen_image_2.1_vae_bf16.safetensors",
-        "verified_at": "2026-11-29T21:58:42+08:00",
+        "verified_at": "2026-12-05T22:04:44+08:00",
         "evidence": {
           "method": "cnb-lfs-sha256",
           "entry_probe": {
@@ -123,6 +83,11 @@
             "content_range": "bytes 0-4095/675509688",
             "content_type": "application/octet-stream",
             "bytes_read": 4096
+          },
+          "entry_probe_reuse": {
+            "reason": "Current terminal CNB HTTPS connection was refused (WinError 10013). Reused the existing HTTP 206 record for the exact stable URL under references/cnb.md; the CNB file page and download link were verified again for this request.",
+            "record_manifest": "cloud-deploy/model-info/qwen-image-2.1.models.json",
+            "record_git_commit": "c5ae4f4509603f9e6a229821fe86d5e54d2b2b96"
           }
         }
       }
