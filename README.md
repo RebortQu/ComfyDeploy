@@ -1,5 +1,5 @@
 # ComfyDeploy
-用Codex进行ComfyUI 模型管理与自定义节点部署工具集。在 Windows 本地整理模型清单、生成安装脚本，在 Linux 服务器上下载、删除模型和安装自定义节点以及节点相关模型。huggingface模型自动替换成国内已搬运模型下载地址，无需科学上网。
+用Codex进行ComfyUI 模型管理与自定义节点部署工具集。在 Windows 本地整理模型清单、生成安装脚本，在 Linux （云端）上下载、删除模型和安装自定义节点以及节点相关模型。huggingface模型自动替换成国内已搬运模型下载地址，无需科学上网。
 
 ## 目录结构
 
@@ -88,7 +88,7 @@ git clone https://github.com/RebortQu/ComfyDeploy
 
 ## 准备运行环境
 
-将整个 `cloud-deploy/` 上传到 Linux/云端某个目录下。以下假设部署目录为 `/workspace/cloud-deploy`，已有的 ComfyUI 根目录为 `/workspace/ComfyUI`，按实际位置替换。
+将整个 `cloud-deploy/` 上传到 Linux（云端）某个目录下。以下假设部署目录为 `/workspace/cloud-deploy`，已有的 ComfyUI 根目录为 `/workspace/ComfyUI`，按实际位置替换。
 
 运行环境需要 Bash 和 Python 3；下载模型还需要 GNU Wget；安装自定义节点还需要 Git，以及 ComfyUI 所用 Python 环境中的 pip。
 
@@ -205,7 +205,7 @@ KJNodes 安装到 `/workspace/ComfyUI/custom_nodes/ComfyUI-KJNodes/`，依赖安
 
    ```powershell
    notepad "$env:USERPROFILE\.codex\config.toml"
-   ```
+```
 
    在文件末尾添加以下内容，将路径替换为实际克隆位置：
 
