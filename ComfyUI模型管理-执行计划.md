@@ -1,8 +1,7 @@
 # ComfyUI 模型管理执行计划
 
 历史设计稿。现行流程见 [项目操作指南](model-management/README.md)。  
-日期：2026-10-20。  
-工作目录：`D:\StableDiffusion\云端\有关cloudstudio`。
+日期：2026-10-20。
 
 ## 1. 已确认的目标与运行方式
 
@@ -10,7 +9,7 @@
 
 用户已确认：
 
-1. Windows 本地负责整理信息、生成文件；下载与删除脚本在 Linux 云端／Cloud Studio 运行。
+1. Windows 本地负责整理信息、生成文件；下载与删除脚本在 Linux 运行。
 2. 传给脚本的“多个目录”是存放模型信息文件的目录。脚本扫描其中的清单，再操作清单列出的模型。
 3. 按模型名称、相关文本内容和链接定位 CNB 文件。生成下载清单时，记录 CNB 文件参数和稳定下载入口。
 4. 输入只有官方模板时，即使模板中的模型名称和链接包含精度信息，也不视为用户指定精度；只要用户没有额外提供精度要求，就默认选择对应模型仓库中最高精度的适用版本。
@@ -250,4 +249,4 @@ bash cloud-deploy/scripts/delete.sh --comfy-root /workspace/ComfyUI \
 
 ## 10. 云端验收
 
-真实 Linux／Cloud Studio 的验证依赖实际目标环境及其网络。命令和必要依赖见 [云端用法](model-management/references/cloud-usage.md)。
+真实 Linux的验证依赖实际目标环境及其网络。命令和必要依赖见 [云端用法](model-management/references/cloud-usage.md)。
