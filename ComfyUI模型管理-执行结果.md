@@ -8,7 +8,7 @@
 - 迁移后通过 14 项 Windows 行为测试、3 个 Bash 文件的语法与 LF 检查。下载和删除两个入口都能在 Git Bash 中从部署目录启动并显示帮助。
 - Qwen 子任务打开了三个 CNB 文件页。Windows 实时范围请求遇到 `WinError 10013`，因此当时的 Qwen BF16 清单保留了 2026-10-20 的三个 HTTP 206 探测。生产解析器通过全部三项。
 - SAM 的历史测试清单通过生产解析器检查。本次无法读取 [CNB 文件页](https://cnb.cool/ai-models/Comfy-Org/sam3.1/-/blob/main/checkpoints/sam3.1_multiplex_fp16.safetensors)及提交，终端范围请求也返回 `WinError 10013`。正式清单待核实 CNB 文件后发布。
-- 目标 Cloud Studio 暂无可用会话，Linux 首次部署验收、现场预检和实际模型下载均未执行。
+- 目标 云端 暂无可用会话，Linux 首次部署验收、现场预检和实际模型下载均未执行。
 
 ## 2026-11-25 直接从 CNB 核验
 
@@ -39,7 +39,7 @@ Hugging Face 文件地址只用于生成 CNB 候选 URL。四个公开文件页�
 
 当时的检查使用 Windows 和 Git Bash。真实 Linux 的执行结果需在目标环境取得。
 
-实际 Linux／Cloud Studio 中仍需使用临时小文件与本地模拟响应验证 GNU wget 下载、续传、目录锁和 Linux `dir_fd` 文件操作。正式 Qwen 大模型没有下载，ComfyUI 推理也没有执行。
+实际 Linux（云端） 中仍需使用临时小文件与本地模拟响应验证 GNU wget 下载、续传、目录锁和 Linux `dir_fd` 文件操作。正式 Qwen 大模型没有下载，ComfyUI 推理也没有执行。
 
 部署验收命令见 [云端用法](model-management/references/cloud-usage.md)。测试在临时目录运行。
 

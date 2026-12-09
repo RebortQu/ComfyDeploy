@@ -1,6 +1,6 @@
-# Linux／Cloud Studio 用法
+# Linux（云端） 用法
 
-将项目里的 `cloud-deploy/` 整个上传到 Linux／Cloud Studio。它包含 `scripts/`、`model-info/` 和 `tests/`。下载和首次验收依赖 Bash、Python 3 和 GNU Wget，删除依赖 Bash 和 Python 3。Bash 脚本使用 LF 换行。
+将项目里的 `cloud-deploy/` 整个上传到 Linux（云端）。它包含 `scripts/`、`model-info/` 和 `tests/`。下载和首次验收依赖 Bash、Python 3 和 GNU Wget，删除依赖 Bash 和 Python 3。Bash 脚本使用 LF 换行。
 
 以下假设部署目录上传到了 `/workspace/cloud-deploy`。首次部署时进入该目录并运行验收。验收使用临时目录运行行为测试，再用 GNU Wget 下载并校验一个[固定版本的公开小文件](cnb.md#linux-联网验收样本)。
 

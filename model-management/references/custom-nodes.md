@@ -1,6 +1,6 @@
 # 根据 GitHub 仓库生成插件安装脚本
 
-一次请求生成一个 Bash 脚本，保存到 `cloud-deploy/custom_nodes/`。用户提供多个仓库时，按链接顺序审阅，并让脚本按同一顺序安装。Windows 本地生成和检查交付文件，Linux／Cloud Studio 执行安装。
+一次请求生成一个 Bash 脚本，保存到 `cloud-deploy/custom_nodes/`。用户提供多个仓库时，按链接顺序审阅，并让脚本按同一顺序安装。Windows 本地生成和检查交付文件，Linux（云端）执行安装。
 
 ## 审阅每个仓库
 
@@ -46,7 +46,7 @@ python -X utf8 -B cloud-deploy/scripts/render_custom_nodes.py plugin-plan.json i
 
 生成器校验引用的正式模型清单，并在找到 Bash 时先运行语法检查，再将 LF 换行的脚本写入 `cloud-deploy/custom_nodes/install-my-nodes.sh`。本地缺少 Bash 时，在云端执行 `bash -n custom_nodes/install-my-nodes.sh` 检查语法。按仓库顺序向用户说明依赖步骤的依据、模型清单和目标路径。
 
-## 在 Linux／Cloud Studio 安装
+## 在 Linux（云端） 安装
 
 按[云端用法](cloud-usage.md)上传整个 `cloud-deploy/` 并完成首次验收。运行安装脚本时传入目标机器上已存在的 ComfyUI 根目录。默认解释器是 `python3`，使用虚拟环境时指定 ComfyUI 的 Python 绝对路径。
 

@@ -1,6 +1,6 @@
 # ComfyUI 模型管理
 
-Windows 本地负责整理资料和生成清单。Linux／Cloud Studio 按清单下载或删除模型。批处理接受单个清单文件，也可以递归扫描清单目录。
+Windows 本地负责整理资料和生成清单。Linux（云端） 按清单下载或删除模型。批处理接受单个清单文件，也可以递归扫描清单目录。
 
 部署时上传项目中的 [cloud-deploy/](../cloud-deploy/)。其中的 `scripts/`、`model-info/` 和 `tests/` 分别存放批处理脚本、正式清单和首次云端验收所需的测试。为插件生成的 Bash 安装脚本放在 `custom_nodes/`。
 
