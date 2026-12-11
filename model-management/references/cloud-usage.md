@@ -2,6 +2,8 @@
 
 将项目里的 `cloud-deploy/` 整个上传到 Linux（云端）。它包含 `scripts/`、`model-info/` 和 `tests/`。下载和首次验收依赖 Bash、Python 3 和 GNU Wget，删除依赖 Bash 和 Python 3。Bash 脚本使用 LF 换行。
 
+用户指定的模型子目录保存在清单顶层的 `subdirectories` 对象中，相应 `directory` 用 `models/<类别>/${键名}` 引用，格式见 [用户指定子目录](manifest-format.md#用户指定子目录)。例如 `"subdirectories": {"qwen": "qwen/v2"}` 配合 `"directory": "models/diffusion_models/${qwen}"`，最终下载到 `<ComfyUI 根目录>/models/diffusion_models/qwen/v2/<模型文件名>`。跨类别的同一子目录复用同一键。脚本会在预检前解析引用，下载、删除、报告和目标去重均使用解析后的路径，无需新增命令行参数。未指定子目录的原有清单保持原目录；脚本不按模型名称自动分类。
+
 以下假设部署目录上传到了 `/workspace/cloud-deploy`。首次部署时进入该目录并运行验收。验收使用临时目录运行行为测试，再用 GNU Wget 下载并校验一个[固定版本的公开小文件](cnb.md#linux-联网验收样本)。
 
 ```bash
@@ -35,7 +37,7 @@ bash scripts/delete.sh --dry-run --comfy-root /workspace/ComfyUI \
 
 下载使用 `.part` 和 `.part.state.json`，默认串行、单次 wget 请求，不自动重试。续传要求状态中的 URL、SHA-256、大小和本地部分文件摘要都匹配，并用范围请求证明远端仍是同一对象。完成后计算完整 SHA-256，再原子建立正式文件；已有未通过验证的正式文件不会覆盖。
 
-删除只处理“ComfyUI 根目录 + directory + filename”精确目标，保留清单和目录。任一目标缺失会在删除任何文件前终止。第一版不清理 `.part`，也不建立共享模型所有权数据库；预览中的同一路径可能仍被其他工作流使用。
+删除只处理“ComfyUI 根目录 + 解析子目录引用后的 directory + filename”精确目标，保留清单和目录。任一目标缺失会在删除任何文件前终止。删除前使用与下载时相同子目录配置的清单并核对 `--dry-run` 中的路径。第一版不清理 `.part`，也不建立共享模型所有权数据库；预览中的同一路径可能仍被其他工作流使用。
 
 程序输出 JSON 报告。`status=failed` 或进程非零表示失败；查看 `phase`、`failure`、`completed` 和 `not_executed`。运行中失败不会撤销此前已完成的项目。
 

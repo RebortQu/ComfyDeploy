@@ -23,6 +23,8 @@ from dataclasses import dataclass, field
 HEX256 = re.compile(r"[0-9a-f]{64}\Z")
 CNB_BLOB = re.compile(r"(/.+)/-/blob/([^/]+)/(.+)")
 HF_FILE = re.compile(r"/([^/]+/[^/]+)/(?:resolve|blob)/([^/]+)/(.+)")
+SUBDIRECTORY_KEY = re.compile(r"[\w-]+\Z")
+SUBDIRECTORY_REFERENCE = re.compile(r"models/([^/${}]+)/\$\{([\w-]+)\}\Z")
 CHUNK = 1024 * 1024
 MAX_MANIFEST_BYTES = 16 * CHUNK
 MAX_STATE_BYTES = 64 * 1024
@@ -151,6 +153,46 @@ def relative_directory(value):
     return "/".join(pieces)
 
 
+def subdirectory_settings(content):
+    """Manifest-local, explicitly requested subdirectories; never infer names."""
+    if "subdirectories" not in content:
+        return {}
+    settings = content["subdirectories"]
+    if not isinstance(settings, dict) or not settings:
+        fail("subdirectories 必须是非空的子目录键值对象；未指定子目录时请省略该字段。")
+    result, values = {}, set()
+    for key, value in settings.items():
+        if not isinstance(key, str) or not SUBDIRECTORY_KEY.fullmatch(key):
+            fail("subdirectories 的键名只允许字母、数字、下划线和连字符（支持中文）。")
+        if (not isinstance(value, str) or not value.strip() or value != value.strip()
+                or any(ord(c) < 32 for c in value) or "${" in value):
+            fail(f"subdirectories.{key} 必须是非空的相对子目录，不允许控制字符或嵌套引用。")
+        directory = relative_directory(value)
+        if directory in values:
+            fail("同一个子目录只能在 subdirectories 中设置一个键值对。")
+        result[key] = directory
+        values.add(directory)
+    return result
+
+
+def resolve_directory(entry, subdirectories):
+    value = entry.get("directory")
+    if isinstance(value, str) and "${" in value:
+        # Read references as data. Do not use shell/environment interpolation,
+        # and do not interpret user-selected names as placeholder words.
+        if value != value.strip() or any(ord(c) < 32 for c in value):
+            fail("directory 引用不允许首尾空白或控制字符。")
+        directory = relative_directory(value)
+        match = SUBDIRECTORY_REFERENCE.fullmatch(directory)
+        if not match:
+            fail("directory 的子目录引用必须为 models/<模型类别>/${键名}。")
+        key = match[2]
+        if key not in subdirectories:
+            fail(f"directory 引用了未定义的子目录: {key}")
+        return relative_directory(f"models/{match[1]}/{subdirectories[key]}")
+    return relative_directory(text_field(entry, "directory"))
+
+
 @dataclass
 class Task:
     component: str
@@ -179,7 +221,7 @@ class Task:
                 "size_bytes": self.size_bytes, "filename": self.filename}
 
 
-def parse_task(entry, manifest):
+def parse_task(entry, manifest, subdirectories=None):
     if not isinstance(entry, dict):
         fail("files 中的每个条目必须是对象。")
     component = text_field(entry, "component")
@@ -187,7 +229,7 @@ def parse_task(entry, manifest):
     if (filename in (".", "..") or any(c in filename for c in "/\\:")
             or filename.endswith((".part", STATE_SUFFIX))):
         fail("filename 必须是单个文件名，不能含路径或使用内部部分文件后缀。")
-    directory = relative_directory(text_field(entry, "directory"))
+    directory = resolve_directory(entry, subdirectories or {})
     precision = text_field(entry, "precision")
     if precision.lower() in ("unknown", "n/a", "未知"):
         fail("precision 未确定，不能执行正式清单。")
@@ -283,8 +325,13 @@ def load_tasks(inputs):
             files = content.get("files")
             if not isinstance(files, list) or not files:
                 fail("files 必须是非空数组。")
+            subdirectories = subdirectory_settings(content)
+            unused_subdirectories = set(subdirectories)
             for entry in files:
-                task = parse_task(entry, manifest)
+                task = parse_task(entry, manifest, subdirectories)
+                reference = SUBDIRECTORY_REFERENCE.fullmatch(entry["directory"].rstrip("/"))
+                if reference:
+                    unused_subdirectories.discard(reference[2])
                 previous = tasks.get(task.relative)
                 if previous:
                     if (previous.sha256, previous.size_bytes, previous.precision,
@@ -295,6 +342,9 @@ def load_tasks(inputs):
                     previous.references = sorted(set(previous.references + task.references))
                 else:
                     tasks[task.relative] = task
+            if unused_subdirectories:
+                fail("subdirectories 只应记录本清单实际引用的子目录，未引用: "
+                     + ", ".join(sorted(unused_subdirectories)))
         except BatchError as exc:
             if exc.item is None:
                 exc.item = {"manifest": str(manifest)}
@@ -305,9 +355,9 @@ def load_tasks(inputs):
             if relative in reserved:
                 fail("模型目标与另一个任务的内部文件发生冲突。", item=task.describe())
             reserved[relative] = task
-    all_paths = sorted(reserved)
-    for index, path in enumerate(all_paths[:-1]):
-        if all_paths[index + 1].startswith(path + "/"):
+    # Partial/state names may sort between a file and its descendants.
+    for path in reserved:
+        if any(str(parent) in reserved for parent in pathlib.PurePosixPath(path).parents):
             fail("模型文件路径同时被用作另一个目标的目录。")
     return sorted(tasks.values(), key=lambda task: task.relative)
 

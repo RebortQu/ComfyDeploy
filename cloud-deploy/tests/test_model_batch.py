@@ -36,9 +36,9 @@ def entry(filename, data, directory="models/checkpoints", component="checkpoint"
     }
 
 
-def write_manifest(path, entries, name="test models"):
+def write_manifest(path, entries, name="test models", **fields):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"schema_version": 1, "name": name, "files": entries}),
+    path.write_text(json.dumps({"schema_version": 1, "name": name, "files": entries, **fields}),
                     encoding="utf-8")
     return path
 
@@ -89,6 +89,171 @@ class ModelBatchTests(unittest.TestCase):
     def run_mutation(self, operation, inputs, transport=None):
         with mock.patch.object(model_batch, "require_linux", lambda: None):
             return model_batch.run_batch(operation, self.comfy, inputs, transport=transport)
+
+    def test_omitted_subdirectories_preserves_existing_directories(self):
+        manifest = write_manifest(self.manifests / "legacy-paths.models.json", [
+            entry("qwen-v2.bin", b"model", "models/diffusion_models"),
+            entry("vae.bin", b"vae", "models/vae/existing"),
+            entry("plugin.bin", b"plugin", "custom_nodes/example/weights"),
+        ])
+        self.assertEqual([
+            "custom_nodes/example/weights/plugin.bin",
+            "models/diffusion_models/qwen-v2.bin",
+            "models/vae/existing/vae.bin",
+        ], [task.relative for task in model_batch.load_tasks([manifest])])
+
+    def test_subdirectories_are_shared_across_categories_and_selective(self):
+        manifest = write_manifest(self.manifests / "subdirectories.models.json", [
+            entry("diffusion.bin", b"model", "models/diffusion_models/${qwen}"),
+            entry("vae.bin", b"vae", "models/vae/${qwen}/"),
+            entry("encoder.bin", b"encoder", "models/text_encoders/${other}"),
+            entry("unchanged.bin", b"unchanged", "models/loras"),
+        ], subdirectories={"qwen": "qwen/v2/", "other": "encoder/v1"})
+        tasks = model_batch.load_tasks([manifest])
+        self.assertEqual([
+            "models/diffusion_models/qwen/v2/diffusion.bin",
+            "models/loras/unchanged.bin",
+            "models/text_encoders/encoder/v1/encoder.bin",
+            "models/vae/qwen/v2/vae.bin",
+        ], [task.relative for task in tasks])
+
+    def test_subdirectory_key_accepts_unicode_and_hyphen(self):
+        for key, value in (("\u6a21\u578b-v2", "qwen/v2"), ("todo", "pending/v2")):
+            with self.subTest(key=key, value=value):
+                manifest = write_manifest(self.manifests / "unicode-key.models.json", [
+                    entry("model.bin", b"data", "models/vae/${" + key + "}"),
+                ], subdirectories={key: value})
+                self.assertEqual("models/vae/" + value + "/model.bin",
+                                 model_batch.load_tasks([manifest])[0].relative)
+
+    def test_subdirectory_mapping_is_local_to_each_manifest(self):
+        first = write_manifest(self.manifests / "a.models.json", [
+            entry("model.bin", b"data", "models/vae/${family}"),
+        ], subdirectories={"family": "qwen/v1"})
+        second = write_manifest(self.manifests / "b.models.json", [
+            entry("model.bin", b"data", "models/vae/${family}"),
+        ], subdirectories={"family": "qwen/v2"})
+        self.assertEqual(["models/vae/qwen/v1/model.bin", "models/vae/qwen/v2/model.bin"],
+                         [task.relative for task in model_batch.load_tasks([first, second])])
+        write_manifest(second, [entry("model.bin", b"data", "models/vae/${family}")])
+        with self.assertRaises(model_batch.BatchError):
+            model_batch.load_tasks([first, second])
+
+    def test_invalid_subdirectory_mappings_fail_before_mutation(self):
+        path = self.manifests / "invalid-subdirectory.models.json"
+        invalid_values = [None, {}, [], "qwen", {"qwen": None}, {"qwen": 1},
+                          {"qwen": ""}, {"qwen": " qwen"}, {"qwen": "qwen "},
+                          {"qwen": "/absolute"}, {"qwen": "C:/outside"},
+                          {"qwen": "qwen\\v2"}, {"qwen": "."}, {"qwen": ".."},
+                          {"qwen": "qwen/../outside"}, {"qwen": "qwen/./v2"},
+                          {"qwen": "qwen//v2"}, {"qwen": "qwen\nv2"},
+                          {"qwen": "${other}"}, {"qwen": "qwen/${other}"},
+                          {"": "qwen"}, {"bad key": "qwen"}, {"bad/key": "qwen"}]
+        for mapping in invalid_values:
+            with self.subTest(mapping=mapping):
+                write_manifest(path, [entry("model.bin", b"data", "models/vae/${qwen}")],
+                               subdirectories=mapping)
+                with self.assertRaises(model_batch.BatchError):
+                    model_batch.load_tasks([path])
+                self.assertFalse((self.comfy / "models").exists())
+
+    def test_subdirectory_mapping_rejects_duplicate_values_and_unused_keys(self):
+        path = self.manifests / "redundant-subdirectories.models.json"
+        write_manifest(path, [
+            entry("a.bin", b"a", "models/vae/${first}"),
+            entry("b.bin", b"b", "models/diffusion_models/${second}"),
+        ], subdirectories={"first": "qwen/", "second": "qwen"})
+        with self.assertRaises(model_batch.BatchError):
+            model_batch.load_tasks([path])
+        write_manifest(path, [entry("a.bin", b"a", "models/vae/${first}")],
+                       subdirectories={"first": "qwen", "unused": "other"})
+        with self.assertRaises(model_batch.BatchError):
+            model_batch.load_tasks([path])
+
+    def test_invalid_subdirectory_references_are_rejected(self):
+        path = self.manifests / "invalid-reference.models.json"
+        invalid_directories = [
+            "models/vae/${missing}", "models/vae/${qwen", "models/vae/${}",
+            "models/vae/$qwen", "models/vae/prefix-${qwen}",
+            "models/vae/${qwen}/suffix", "models/vae/${qwen}/${qwen}",
+            "custom_nodes/example/${qwen}", "models/${qwen}",
+            "models/vae/nested/${qwen}", "${qwen}/models/vae",
+            "models/${other}/${qwen}",
+        ]
+        for directory in invalid_directories:
+            with self.subTest(directory=directory):
+                write_manifest(path, [entry("model.bin", b"data", directory)],
+                               subdirectories={"qwen": "qwen/v2"})
+                with self.assertRaises(model_batch.BatchError):
+                    model_batch.load_tasks([path])
+
+    def test_subdirectory_references_do_not_expand_environment_variables(self):
+        manifest = write_manifest(self.manifests / "environment.models.json", [
+            entry("model.bin", b"data", "models/vae/${HOME}"),
+        ])
+        with mock.patch.dict(os.environ, {"HOME": "qwen"}):
+            with self.assertRaises(model_batch.BatchError):
+                model_batch.load_tasks([manifest])
+
+    def test_subdirectory_expansion_precedes_deduplication_and_conflicts(self):
+        first = write_manifest(self.manifests / "a.models.json", [
+            entry("same.bin", b"same", "models/vae/${family}"),
+        ], subdirectories={"family": "qwen/v2"})
+        second = write_manifest(self.manifests / "b.models.json", [
+            entry("same.bin", b"same", "models/vae/qwen/v2"),
+        ])
+        tasks = model_batch.load_tasks([first, second])
+        self.assertEqual(1, len(tasks))
+        self.assertEqual(2, len(tasks[0].references))
+        self.assertEqual("models/vae/qwen/v2/same.bin", tasks[0].relative)
+        write_manifest(second, [entry("same.bin", b"different", "models/vae/qwen/v2")])
+        transport = FakeTransport({"same.bin": b"same"})
+        report = self.run_mutation("download", [first, second], transport)
+        self.assertEqual("failed", report["status"])
+        self.assertEqual("preflight", report["phase"])
+        self.assertFalse((self.comfy / "models").exists())
+        self.assertEqual([], transport.probes)
+
+    def test_subdirectory_expansion_precedes_file_directory_conflict_check(self):
+        manifest = write_manifest(self.manifests / "prefix-conflict.models.json", [
+            entry("qwen", b"file", "models/vae"),
+            entry("model.bin", b"model", "models/vae/${family}"),
+        ], subdirectories={"family": "qwen/v2"})
+        with self.assertRaises(model_batch.BatchError):
+            model_batch.load_tasks([manifest])
+
+    def test_subdirectory_download_preview_and_delete_use_expanded_path(self):
+        data = b"nested model"
+        manifest = write_manifest(self.manifests / "nested-path.models.json", [
+            entry("model.bin", data, "models/diffusion_models/${family}"),
+        ], subdirectories={"family": "qwen/v2"})
+        transport = FakeTransport({"model.bin": data})
+        relative = "models/diffusion_models/qwen/v2/model.bin"
+        target = self.comfy / relative
+        report = model_batch.run_batch("download", self.comfy, [manifest],
+                                       dry_run=True, transport=transport)
+        self.assertEqual("preview", report["status"], report)
+        self.assertEqual(relative, report["tasks"][0]["file"])
+        self.assertFalse((self.comfy / "models").exists())
+        self.assertEqual([], transport.transfers)
+
+        report = self.run_mutation("download", [manifest], transport)
+        self.assertEqual("success", report["status"], report)
+        self.assertEqual(data, target.read_bytes())
+        self.assertEqual(relative, report["completed"][0]["file"])
+        self.assertFalse((self.comfy / "models/diffusion_models/${family}").exists())
+
+        paths_before = set(self.comfy.rglob("*"))
+        report = model_batch.run_batch("delete", self.comfy, [manifest], dry_run=True)
+        self.assertEqual("preview", report["status"], report)
+        self.assertEqual(relative, report["tasks"][0]["file"])
+        self.assertEqual(paths_before, set(self.comfy.rglob("*")))
+        self.assertEqual(data, target.read_bytes())
+        report = self.run_mutation("delete", [manifest])
+        self.assertEqual("success", report["status"], report)
+        self.assertEqual(relative, report["completed"][0]["file"])
+        self.assertFalse(target.exists())
+        self.assertTrue(manifest.exists())
 
     def test_recursive_discovery_and_identical_deduplication(self):
         data = b"same-model"
