@@ -53,7 +53,7 @@ git clone https://github.com/RebortQu/ComfyDeploy
 
 ## Model Storage Location
 
-```
+
 📂 ComfyUI/
 ├── 📂 models/
 │   ├── 📂 diffusion_models/
@@ -65,7 +65,7 @@ git clone https://github.com/RebortQu/ComfyDeploy
 │   │   └── qwen3.5_9b_qwen_image_2.1_pe_i2i.int8_convrot.safetensors
 │   └── 📂 vae/
 │       └── qwen_image_2.1_vae_bf16.safetensors
-```
+
 ~~~
 
 在cloud-deploy/model-info/目录生成qwen-image-2.1.models.json)，包含以下三个 BF16 模型文件：
@@ -85,6 +85,57 @@ git clone https://github.com/RebortQu/ComfyDeploy
 > https://huggingface.co/Comfy-Org/sam3.1/blob/main/checkpoints/sam3.1_multiplex_fp16.safetensors放在/workspace/ComfyUI/models/checkpoints
 
 在cloud-deploy/model-info/目录生成sam3.1-multiplex-fp16.models.json
+
+### 案例三：指定模型子目录
+
+生成模型清单时，可以为 `models/<模型类别>/` 下的模型指定子目录，可以把模型放在子目录或多级子目录下`。指定了子目录但未点名文件时，应用于本次任务的全部模型。只点名部分文件时，仅这些文件使用子目录。
+
+沿用案例一的模型资料，可以这样告诉 Codex。
+
+向Codex输入：
+
+~~~text
+- [qwen_image_2.1_bf16.safetensors](https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/diffusion_models/qwen_image_2.1_bf16.safetensors) (13.25 GB)
+- [qwen_image_2.1_int8_convrot.safetensors](https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/diffusion_models/qwen_image_2.1_int8_convrot.safetensors) (6.76 GB)
+
+**text_encoders**
+
+- [qwen3vl_8b_bf16.safetensors](https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/text_encoders/qwen3vl_8b_bf16.safetensors) (16.33 GB)
+- [qwen3vl_8b_int8_convrot.safetensors](https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/text_encoders/qwen3vl_8b_int8_convrot.safetensors) (8.71 GB) 
+- [qwen3.5_9b_qwen_image_2.1_pe_i2i.int8_convrot.safetensors](https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/text_encoders/qwen3.5_9b_qwen_image_2.1_pe_i2i.int8_convrot.safetensors) (8.82 GB)
+
+**vae**
+
+- [qwen_image_2.1_vae_bf16.safetensors](https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/vae/qwen_image_2.1_vae_bf16.safetensors) (644.2 MB)
+
+
+## Model Storage Location
+
+
+📂 ComfyUI/
+├── 📂 models/
+│   ├── 📂 diffusion_models/
+│   │   ├── qwen_image_2.1_bf16.safetensors
+│   │   └── qwen_image_2.1_int8_convrot.safetensors
+│   ├── 📂 text_encoders/
+│   │   ├── qwen3vl_8b_bf16.safetensors
+│   │   ├── qwen3vl_8b_int8_convrot.safetensors
+│   │   └── qwen3.5_9b_qwen_image_2.1_pe_i2i.int8_convrot.safetensors
+│   └── 📂 vae/
+│       └── qwen_image_2.1_vae_bf16.safetensors
+
+子目录：qwen/v2
+~~~
+
+
+模型存放为一下位置为
+```text
+/workspace/ComfyUI/models/diffusion_models/qwen/v2/qwen_image_2.1_bf16.safetensors
+/workspace/ComfyUI/models/text_encoders/qwen/v2/qwen3vl_8b_bf16.safetensors
+/workspace/ComfyUI/models/vae/qwen/v2/qwen_image_2.1_vae_bf16.safetensors
+```
+
+下载、删除和 `--dry-run` 都会解析清单中的子目录引用。完整字段及限制见 [模型清单格式](model-management/references/manifest-format.md#用户指定子目录)。
 
 ## 准备运行环境
 
@@ -161,7 +212,6 @@ KJNodes 安装到 `/workspace/ComfyUI/custom_nodes/ComfyUI-KJNodes/`，依赖安
 
 ## 待改进
 
-- 模型需要分类目录
 - 下载需要显示进度
 - 测试了单个json模型文件下载、无需配套模型的自定义节点安装。一个目录的模型批量下载、单个模型删除、一个目录的模型批量删除、带配套模型的自定义节点安装未测试
 - 在其他环境配置codex hook未测试
