@@ -16,12 +16,12 @@
       "source_verification": {
         "original_url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/diffusion_models/qwen_image_2.1_bf16.safetensors",
         "cnb_file_url": "https://cnb.cool/ai-models/Comfy-Org/Qwen-Image-2.1/-/blob/main/diffusion_models/qwen_image_2.1_bf16.safetensors",
-        "verified_at": "2026-12-10T19:22:41+08:00",
+        "verified_at": "2026-12-12T01:06:51+08:00",
         "evidence": {
           "method": "cnb-lfs-sha256",
           "entry_probe": {
             "url": "https://cnb.cool/ai-models/Comfy-Org/Qwen-Image-2.1/-/lfs/89f4158d066cc33906a199fca85634f766892dd78f49b6698dabf187ac86c4bc?name=qwen_image_2.1_bf16.safetensors",
-            "checked_at": "2026-12-10T19:21:46+08:00",
+            "checked_at": "2026-12-12T01:06:51+08:00",
             "status": 206,
             "content_range": "bytes 0-4095/14230280616",
             "content_type": "application/octet-stream",
@@ -41,12 +41,12 @@
       "source_verification": {
         "original_url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/text_encoders/qwen3vl_8b_bf16.safetensors",
         "cnb_file_url": "https://cnb.cool/ai-models/Comfy-Org/Qwen-Image-2.1/-/blob/main/text_encoders/qwen3vl_8b_bf16.safetensors",
-        "verified_at": "2026-12-10T19:22:41+08:00",
+        "verified_at": "2026-12-12T01:06:51+08:00",
         "evidence": {
           "method": "cnb-lfs-sha256",
           "entry_probe": {
             "url": "https://cnb.cool/ai-models/Comfy-Org/Qwen-Image-2.1/-/lfs/68bdc82bc1b66851162ae656225e7e2068166b603db19bd5d5a3b90eb12669a9?name=qwen3vl_8b_bf16.safetensors",
-            "checked_at": "2026-12-10T19:21:46+08:00",
+            "checked_at": "2026-12-12T01:06:51+08:00",
             "status": 206,
             "content_range": "bytes 0-4095/17534334616",
             "content_type": "application/octet-stream",
@@ -66,12 +66,12 @@
       "source_verification": {
         "original_url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/text_encoders/qwen3.5_9b_qwen_image_2.1_pe_i2i.int8_convrot.safetensors",
         "cnb_file_url": "https://cnb.cool/ai-models/Comfy-Org/Qwen-Image-2.1/-/blob/main/text_encoders/qwen3.5_9b_qwen_image_2.1_pe_i2i.int8_convrot.safetensors",
-        "verified_at": "2026-12-10T19:22:41+08:00",
+        "verified_at": "2026-12-12T01:06:51+08:00",
         "evidence": {
           "method": "cnb-lfs-sha256",
           "entry_probe": {
             "url": "https://cnb.cool/ai-models/Comfy-Org/Qwen-Image-2.1/-/lfs/32707d01b427e488af252b95c551989aad59f9fec611a694f5db6bde7f0f1f6c?name=qwen3.5_9b_qwen_image_2.1_pe_i2i.int8_convrot.safetensors",
-            "checked_at": "2026-12-10T19:21:46+08:00",
+            "checked_at": "2026-12-12T01:06:51+08:00",
             "status": 206,
             "content_range": "bytes 0-4095/9471072252",
             "content_type": "application/octet-stream",
@@ -91,12 +91,12 @@
       "source_verification": {
         "original_url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/vae/qwen_image_2.1_vae_bf16.safetensors",
         "cnb_file_url": "https://cnb.cool/ai-models/Comfy-Org/Qwen-Image-2.1/-/blob/main/vae/qwen_image_2.1_vae_bf16.safetensors",
-        "verified_at": "2026-12-10T19:22:41+08:00",
+        "verified_at": "2026-12-12T01:06:51+08:00",
         "evidence": {
           "method": "cnb-lfs-sha256",
           "entry_probe": {
             "url": "https://cnb.cool/ai-models/Comfy-Org/Qwen-Image-2.1/-/lfs/bb21f7473051e1ac368515dd3f2e15cd44d7a11748ee8823e1ddca3e4876b7c9?name=qwen_image_2.1_vae_bf16.safetensors",
-            "checked_at": "2026-12-10T19:21:47+08:00",
+            "checked_at": "2026-12-12T01:06:51+08:00",
             "status": 206,
             "content_range": "bytes 0-4095/675509688",
             "content_type": "application/octet-stream",

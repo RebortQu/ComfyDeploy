@@ -41,7 +41,7 @@ clone_plugin() {
 
 mkdir -p -- "$COMFY_ROOT/custom_nodes"
 
-clone_plugin https://github.com/kijai/ComfyUI-KJNodes.git "$COMFY_ROOT/custom_nodes/"ComfyUI-KJNodes e44b59eac99910372ccc14d55f8ac377a254c5c7
+clone_plugin https://github.com/kijai/ComfyUI-KJNodes.git "$COMFY_ROOT/custom_nodes/"ComfyUI-KJNodes 2a64f592a9b27166642527dd42f759bc73431286
 (
     cd -- "$COMFY_ROOT/custom_nodes/"ComfyUI-KJNodes
 "$COMFYUI_PYTHON" -m pip install -r requirements.txt

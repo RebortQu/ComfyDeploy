@@ -5,7 +5,7 @@
     {
       "component": "checkpoint",
       "filename": "sam3.1_multiplex_fp16.safetensors",
-      "directory": "models/checkpoints",
+      "directory": "models/checkpoint/${sam3_1}",
       "precision": "fp16",
       "url": "https://cnb.cool/ai-models/Comfy-Org/sam3.1/-/lfs/9ba99c92703c2e8b4f47de2d34a539bb8e18923049e238b780d70dbe6368eb03?name=sam3.1_multiplex_fp16.safetensors",
       "size_bytes": 1745546848,
@@ -13,12 +13,12 @@
       "source_verification": {
         "original_url": "https://huggingface.co/Comfy-Org/sam3.1/blob/main/checkpoints/sam3.1_multiplex_fp16.safetensors",
         "cnb_file_url": "https://cnb.cool/ai-models/Comfy-Org/sam3.1/-/blob/main/checkpoints/sam3.1_multiplex_fp16.safetensors",
-        "verified_at": "2026-12-05T22:04:16+08:00",
+        "verified_at": "2026-12-12T00:59:49+08:00",
         "evidence": {
           "method": "cnb-lfs-sha256",
           "entry_probe": {
             "url": "https://cnb.cool/ai-models/Comfy-Org/sam3.1/-/lfs/9ba99c92703c2e8b4f47de2d34a539bb8e18923049e238b780d70dbe6368eb03?name=sam3.1_multiplex_fp16.safetensors",
-            "checked_at": "2026-12-05T22:03:38+08:00",
+            "checked_at": "2026-12-12T00:59:49+08:00",
             "status": 206,
             "content_range": "bytes 0-4095/1745546848",
             "content_type": "application/octet-stream",
@@ -27,5 +27,8 @@
         }
       }
     }
-  ]
+  ],
+  "subdirectories": {
+    "sam3_1": "sam3_1"
+  }
 }

@@ -42,3 +42,15 @@ bash scripts/delete.sh --dry-run --comfy-root /workspace/ComfyUI \
 程序输出 JSON 报告。`status=failed` 或进程非零表示失败；查看 `phase`、`failure`、`completed` 和 `not_executed`。运行中失败不会撤销此前已完成的项目。
 
 Windows 仅用于清单检查和 `--dry-run`；真实修改要求 Linux 的目录锁和安全文件描述符语义。Git Bash／MSYS 不能代替 Linux 验收。
+
+## Bash 换行报错
+
+若出现 `set: p: invalid option name`、`pipefail` 相关错误或 `$'\r': command not found`，先检查脚本是否被转换成了 Windows CRLF 换行。仓库的 `.gitattributes` 用 `*.sh text eol=lf` 固定 Bash 脚本为 LF；直接上传 Windows 文件时，也必须保留 LF。
+
+已上传的副本可在云端 `cloud-deploy/` 目录修复，只转换 Bash 文件行尾，不修改清单或模型：
+
+```bash
+find scripts tests custom_nodes -type f -name '*.sh' -exec sed -i 's/\r$//' {} +
+```
+
+随后按上文执行首次 Linux 验收与下载 `--dry-run`，通过后再运行实际下载命令。
