@@ -137,11 +137,15 @@ git clone https://github.com/RebortQu/ComfyDeploy
 
 下载、删除和 `--dry-run` 都会解析清单中的子目录引用。完整字段及限制见 [模型清单格式](model-management/references/manifest-format.md#用户指定子目录)。
 
-## 准备运行环境
+## 云端环境
 
 将整个 `cloud-deploy/` 上传到 Linux（云端）某个目录下。以下假设部署目录为 `/workspace/cloud-deploy`，已有的 ComfyUI 根目录为 `/workspace/ComfyUI`，按实际位置替换。
 
-运行环境需要 Bash 和 Python 3；下载模型还需要 GNU Wget；安装自定义节点还需要 Git，以及 ComfyUI 所用 Python 环境中的 pip。
+云端运行环境需要：
+
+- Python 3
+- 可自动检查有没有aria2，如没有则自动安装
+- Git
 
 以下命令均在部署目录内执行：
 
@@ -212,10 +216,15 @@ KJNodes 安装到 `/workspace/ComfyUI/custom_nodes/ComfyUI-KJNodes/`，依赖安
 
 ## 待改进
 
-- 下载需要显示进度
-- 测试了单个json模型文件下载、无需配套模型的自定义节点安装。一个目录的模型批量下载、单个模型删除、一个目录的模型批量删除、带配套模型的自定义节点安装未测试
+- 网络权限
+- 插件脚本重构
+- 配置文件
+	- ComfyUI路径
+	- 虚拟环境路径
+- 测试了单个json模型文件下载、无需配套模型的自定义节点安装。一个目录的模型批量下载、单个模型删除、一个目录的模型批量删除、带配套模型的自定义节点安装未测试，及自动化测试
 - 在其他环境配置codex hook未测试
 - c站模型不能下载
+- 产物提交和代码提交分离
 
 ## 项目权限设置
 
