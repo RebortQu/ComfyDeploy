@@ -1,10 +1,13 @@
+import contextlib
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import pathlib
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 
@@ -543,6 +546,78 @@ class ModelBatchTests(unittest.TestCase):
         self.assertEqual("preview", report["status"], report)
         probe.assert_called_once()
         ensure_aria2.assert_not_called()
+
+
+class Aria2TransferTests(unittest.TestCase):
+    def setUp(self):
+        self.transport = model_batch.HTTPTransport()
+        self.transport.aria2 = "/bin/aria2c"
+        self.task = SimpleNamespace(url="https://cnb.cool/example/model")
+        self.workspace = SimpleNamespace(fd=42)
+
+    def test_streams_only_progress_to_stderr_before_wait(self):
+        initial = "[#abc123 0B/0B CN:1 DL:0B]"
+        progress = "[#abc123 1.0MiB/5.0MiB(20%) CN:4 DL:1.0MiB ETA:4s]"
+        stream = io.BytesIO((
+            f"{initial}\n"
+            "ERROR URI=https://cdn.example/model?signature=private\n"
+            f"{progress} https://cdn.example/model?signature=private\n"
+            f"\x1b[31m{progress}\x1b[0m\n"
+            f"{progress}\n"
+        ).encode("ascii"))
+        process = mock.Mock(stderr=stream)
+        stdout, stderr = io.StringIO(), io.StringIO()
+
+        def wait():
+            self.assertEqual("", stdout.getvalue())
+            self.assertEqual(f"{initial}\n{progress}\n", stderr.getvalue())
+            return 13
+
+        process.wait.side_effect = wait
+        with mock.patch.object(model_batch.subprocess, "Popen", return_value=process), \
+             contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            with self.assertRaises(model_batch.BatchError) as error:
+                self.transport.transfer(self.task, self.workspace)
+        self.assertEqual("execute", error.exception.stage)
+        self.assertIn("13", str(error.exception))
+        self.assertNotIn("signature", str(error.exception))
+        self.assertTrue(stream.closed)
+        process.wait.assert_called_once_with()
+        process.terminate.assert_not_called()
+
+    def test_updates_the_same_line_on_a_terminal(self):
+        first = "[#abc123 999GiB/1,000GiB(99%) CN:4 DL:1.0GiB ETA:1s]"
+        second = "[#abc123 1,000GiB/1,000GiB(100%) CN:0]"
+        stream = io.BytesIO(f"{first}\n{second}\n".encode("ascii"))
+        process = mock.Mock(stderr=stream)
+        process.wait.return_value = 0
+        stderr = io.StringIO()
+        with mock.patch.object(model_batch.subprocess, "Popen", return_value=process), \
+             contextlib.redirect_stderr(stderr), mock.patch.object(stderr, "isatty", return_value=True):
+            self.transport.transfer(self.task, self.workspace)
+        output = stderr.getvalue()
+        self.assertIn(f"\r{first}", output)
+        self.assertIn(f"\r{second}", output)
+        self.assertEqual(1, output.count("\n"))
+        self.assertTrue(output.endswith("\n"))
+
+    def test_interrupting_the_read_reaps_aria2(self):
+        class InterruptedStream(io.BytesIO):
+            def readline(self, size=-1):
+                raise KeyboardInterrupt
+
+            __next__ = readline
+
+        stream = InterruptedStream()
+        process = mock.Mock(stderr=stream)
+        process.wait.side_effect = [model_batch.subprocess.TimeoutExpired("aria2c", 5), -9]
+        with mock.patch.object(model_batch.subprocess, "Popen", return_value=process):
+            with self.assertRaises(KeyboardInterrupt):
+                self.transport.transfer(self.task, self.workspace)
+        self.assertTrue(stream.closed)
+        self.assertEqual([
+            mock.call.terminate(), mock.call.wait(timeout=5), mock.call.kill(), mock.call.wait(),
+        ], process.method_calls)
 
 
 class Aria2SetupTests(unittest.TestCase):

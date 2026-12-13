@@ -24,6 +24,12 @@ CNB_BLOB = re.compile(r"(/.+)/-/blob/([^/]+)/(.+)")
 HF_FILE = re.compile(r"/([^/]+/[^/]+)/(?:resolve|blob)/([^/]+)/(.+)")
 SUBDIRECTORY_KEY = re.compile(r"[\w-]+\Z")
 SUBDIRECTORY_REFERENCE = re.compile(r"models/([^/${}]+)/\$\{([\w-]+)\}\Z")
+ARIA2_SIZE = rb"[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?(?:[KMG]i)?B"
+ARIA2_PROGRESS = re.compile(
+    rb"\[#[0-9a-f]{6} " + ARIA2_SIZE + rb"/" + ARIA2_SIZE
+    + rb"(?:\([0-9]+%\))? CN:[0-9]+(?: DL:" + ARIA2_SIZE
+    + rb")?(?: ETA:(?:[0-9]+[hms])+)?\]"
+)
 CHUNK = 1024 * 1024
 MAX_MANIFEST_BYTES = 16 * CHUNK
 MAX_STATE_BYTES = 64 * 1024
@@ -610,6 +616,32 @@ class HTTPSRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def show_aria2_progress(lines):
+    output = sys.stderr
+    interactive = output.isatty()
+    width = 0
+    try:
+        for line in lines:
+            line = line.rstrip(b"\r\n")
+            # Raw aria2 logs can contain signed CDN URLs. Allow only the progress fields.
+            if not ARIA2_PROGRESS.fullmatch(line):
+                continue
+            progress = line.decode("ascii")
+            if interactive:
+                display = "\r" + progress.ljust(width)
+                width = len(progress)
+            else:
+                display = progress + "\n"
+            with contextlib.suppress(OSError):
+                output.write(display)
+                output.flush()
+    finally:
+        if width:
+            with contextlib.suppress(OSError):
+                output.write("\n")
+                output.flush()
+
+
 class HTTPTransport:
     def __init__(self):
         self.opener = urllib.request.build_opener(HTTPSRedirect())
@@ -688,6 +720,8 @@ class HTTPTransport:
 
     def transfer(self, task, workspace):
         command = [self.aria2 or ensure_aria2(), "--no-conf", "--no-netrc=true",
+                   "--stderr=true", "--show-console-readout=true", "--summary-interval=0",
+                   "--download-result=hide",
                    "--check-certificate=true", "--http-accept-gzip=false",
                    "--follow-torrent=false", "--follow-metalink=false",
                    "--max-tries=1", "--connect-timeout=30", "--timeout=30",
@@ -699,20 +733,22 @@ class HTTPTransport:
         # working directory to the private Linux directory already opened above.
         process = subprocess.Popen(command, cwd=f"/proc/self/fd/{workspace.fd}",
                                    pass_fds=(workspace.fd,), stdin=subprocess.DEVNULL,
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                                    start_new_session=True)
-        try:
-            code = process.wait()
-        except BaseException:
-            process.terminate()
+        # aria2 sees non-terminal stdout and emits newline-delimited readouts to stderr.
+        with process.stderr:
             try:
-                process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
-            raise
+                show_aria2_progress(process.stderr)
+                code = process.wait()
+            except BaseException:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+                raise
         if code:
-            # Command output may contain signed CDN URLs.
             fail(f"aria2c 下载失败，退出码 {code}。", stage="execute")
 
 
