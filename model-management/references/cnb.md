@@ -66,4 +66,4 @@ python -X utf8 -B cloud-deploy/scripts/model_batch.py verify-sources cloud-deplo
 
 ## Linux 联网验收样本
 
-部署目录中的 `tests/run-linux-validation.sh` 使用 Qwen-Image-2.1 镜像仓库在提交 `3e28b049dd0b58415778da6b481dc5556d4ef5e1` 的公开 `.gitattributes`。固定大小为 1,519 字节，SHA-256 为 `11ad7efa24975ee4b0c3c3a38ed18737f0658a5f75a0a96787b576a78a023361`。该固定样本用于检验 GNU Wget 的实际 HTTPS 下载和内容校验。 [原始文件](https://cnb.cool/ai-models/Comfy-Org/Qwen-Image-2.1/-/git/raw/3e28b049dd0b58415778da6b481dc5556d4ef5e1/.gitattributes)
+部署目录中的 `tests/run-linux-validation.sh` 使用 Qwen-Image-2.1 镜像仓库在提交 `3e28b049dd0b58415778da6b481dc5556d4ef5e1` 的公开 `.gitattributes`。固定大小为 1,519 字节，SHA-256 为 `11ad7efa24975ee4b0c3c3a38ed18737f0658a5f75a0a96787b576a78a023361`。该固定样本用于检验 `aria2c` 的实际 HTTPS 下载和内容校验。 [原始文件](https://cnb.cool/ai-models/Comfy-Org/Qwen-Image-2.1/-/git/raw/3e28b049dd0b58415778da6b481dc5556d4ef5e1/.gitattributes)

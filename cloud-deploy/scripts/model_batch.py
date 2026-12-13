@@ -13,7 +13,6 @@ import shutil
 import stat
 import subprocess
 import sys
-import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -29,6 +28,13 @@ CHUNK = 1024 * 1024
 MAX_MANIFEST_BYTES = 16 * CHUNK
 MAX_STATE_BYTES = 64 * 1024
 STATE_SUFFIX = ".part.state.json"
+WORK_SUFFIX = ".aria2-work"
+PAYLOAD = "payload"
+CONTROL = PAYLOAD + ".aria2"
+CHECKPOINT = "state.json"
+SEED_TEMP = "seed.tmp"
+CHECKPOINT_TEMP = CHECKPOINT + ".tmp"
+WORK_TEMPS = (SEED_TEMP, CHECKPOINT_TEMP, CONTROL + "__temp")
 LOCK_SUPPORTED = sys.platform.startswith("linux")
 
 
@@ -205,6 +211,7 @@ class Task:
     references: list = field(default_factory=list)
     mode: str = "new"
     snapshots: dict = field(default_factory=dict)
+    work_snapshots: dict = field(default_factory=dict)
     partial_size: int = 0
     partial_sha256: str = ""
 
@@ -220,6 +227,10 @@ class Task:
         return {"url": self.url, "sha256": self.sha256,
                 "size_bytes": self.size_bytes, "filename": self.filename}
 
+    @property
+    def workspace_name(self):
+        return self.filename + WORK_SUFFIX
+
 
 def parse_task(entry, manifest, subdirectories=None):
     if not isinstance(entry, dict):
@@ -227,7 +238,7 @@ def parse_task(entry, manifest, subdirectories=None):
     component = text_field(entry, "component")
     filename = text_field(entry, "filename")
     if (filename in (".", "..") or any(c in filename for c in "/\\:")
-            or filename.endswith((".part", STATE_SUFFIX))):
+            or filename.endswith((".part", STATE_SUFFIX, WORK_SUFFIX))):
         fail("filename 必须是单个文件名，不能含路径或使用内部部分文件后缀。")
     directory = resolve_directory(entry, subdirectories or {})
     precision = text_field(entry, "precision")
@@ -351,7 +362,8 @@ def load_tasks(inputs):
             raise
     reserved = {}
     for task in tasks.values():
-        for relative in (task.relative, task.relative + ".part", task.relative + STATE_SUFFIX):
+        for relative in (task.relative, task.relative + ".part", task.relative + STATE_SUFFIX,
+                         task.relative + WORK_SUFFIX):
             if relative in reserved:
                 fail("模型目标与另一个任务的内部文件发生冲突。", item=task.describe())
             reserved[relative] = task
@@ -375,6 +387,9 @@ class Slot:
         except FileNotFoundError:
             return None
 
+    def names(self):
+        return os.listdir(self.fd if self.fd is not None else self.path)
+
     def open(self, name, flags, mode=0o600):
         flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
         if self.fd is not None:
@@ -387,12 +402,47 @@ class Slot:
         else:
             os.unlink(self.path / name)
 
-    def link(self, source, destination):
+    def link(self, source, destination, *, from_slot=None):
+        from_slot = from_slot or self
         if self.fd is not None:
-            os.link(source, destination, src_dir_fd=self.fd, dst_dir_fd=self.fd,
+            os.link(source, destination, src_dir_fd=from_slot.fd, dst_dir_fd=self.fd,
                     follow_symlinks=False)
         else:
-            os.link(self.path / source, self.path / destination)
+            os.link(from_slot.path / source, self.path / destination)
+
+    def rmdir(self, name):
+        if self.fd is not None:
+            os.rmdir(name, dir_fd=self.fd)
+        else:
+            (self.path / name).rmdir()
+
+    @contextlib.contextmanager
+    def workspace(self, name, create=False):
+        path = self.path / name
+        if create:
+            if self.fd is not None:
+                os.mkdir(name, 0o700, dir_fd=self.fd)
+            else:
+                path.mkdir()
+        if self.fd is None:
+            check_absolute_path(path)
+            if not path.is_dir():
+                fail("aria2 暂存路径不是目录。")
+            yield Slot(path, None)
+            return
+        fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=self.fd)
+        try:
+            import fcntl
+            st = os.fstat(fd)
+            if st.st_uid != os.geteuid() or st.st_mode & 0o077:
+                fail("aria2 暂存目录必须仅当前用户可访问。")
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                fail("aria2 暂存目录仍在使用中。")
+            yield Slot(path, fd)
+        finally:
+            os.close(fd)
 
     def replace(self, source, destination):
         if self.fd is not None:
@@ -503,6 +553,57 @@ def looks_like_error(prefix):
             or normalized.startswith(b"version https://git-lfs.github.com/spec/v1"))
 
 
+def ensure_aria2():
+    executable = shutil.which("aria2c")
+    if executable:
+        return os.path.abspath(executable)
+    installers = (
+        ("apt-get", ("install", "-y", "aria2")),
+        ("dnf", ("install", "-y", "aria2")),
+        ("yum", ("install", "-y", "aria2")),
+        ("apk", ("add", "--no-cache", "aria2")),
+        ("zypper", ("--non-interactive", "install", "aria2")),
+        ("pacman", ("-S", "--noconfirm", "--needed", "aria2")),
+    )
+    for manager, install in installers:
+        program = shutil.which(manager)
+        if program:
+            break
+    else:
+        fail("未找到 aria2c 或可用的系统包管理器。", stage="execute",
+             fix="在当前 Linux 环境安装 aria2，让 aria2c 位于 PATH 后重新运行。")
+    prefix = []
+    if os.geteuid() != 0:
+        sudo = shutil.which("sudo")
+        if not sudo:
+            fail("安装 aria2 需要系统包管理权限，当前环境没有 sudo。", stage="execute",
+                 fix="用有系统包管理权限的账号安装 aria2 后重新运行。")
+        prefix = [sudo, "-n"]
+
+    def run(*arguments):
+        return subprocess.run([*prefix, program, *arguments], stdin=subprocess.DEVNULL,
+                              stdout=sys.stderr).returncode
+
+    update_code = run("update") if manager == "apt-get" else None
+    if update_code:
+        # Other repositories may still have usable indexes after a partial refresh.
+        print(f"apt-get update 退出码 {update_code}，继续尝试用 APT 可用的索引安装 aria2。",
+              file=sys.stderr)
+    code = run(*install)
+    if code:
+        reason = f"{manager} 安装 aria2 失败，退出码 {code}。"
+        if update_code is not None:
+            reason = (f"apt-get 安装 aria2 失败（刷新索引退出码 {update_code}，"
+                      f"安装退出码 {code}）。")
+        fail(reason, stage="execute",
+             fix="查看上方软件包管理器日志，检查软件源、网络和安装权限，安装 aria2 后重新运行。")
+    executable = shutil.which("aria2c")
+    if not executable:
+        fail("安装完成后仍未在 PATH 中找到 aria2c。", stage="execute",
+             fix="确认 aria2 安装位置已加入 PATH 后重新运行。")
+    return os.path.abspath(executable)
+
+
 class HTTPSRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         https_url(newurl, "重定向下载地址")
@@ -512,12 +613,15 @@ class HTTPSRedirect(urllib.request.HTTPRedirectHandler):
 class HTTPTransport:
     def __init__(self):
         self.opener = urllib.request.build_opener(HTTPSRedirect())
+        self.aria2 = None
 
-    def probe(self, task, length, expected_prefix_sha256=None):
+    def probe(self, task, length, expected_prefix_sha256=None, *, require_range=False):
         return self.probe_entry(task.url, length, expected_size=task.size_bytes,
-                                expected_prefix_sha256=expected_prefix_sha256)
+                                expected_prefix_sha256=expected_prefix_sha256,
+                                require_range=require_range)
 
-    def probe_entry(self, url, length=4096, *, expected_size=None, expected_prefix_sha256=None):
+    def probe_entry(self, url, length=4096, *, expected_size=None, expected_prefix_sha256=None,
+                    require_range=False):
         """Read a bounded prefix. Without a known size, require a Content-Range total."""
         https_url(url, "下载入口", cnb=True)
         end = length - 1
@@ -548,7 +652,7 @@ class HTTPTransport:
                     if response.headers.get("Content-Length") not in (None, str(length)):
                         fail("CNB 范围响应长度不正确。")
                 elif status == 200:
-                    if expected_prefix_sha256 is not None:
+                    if require_range or expected_prefix_sha256 is not None:
                         fail("远端不支持安全的范围续传，保留部分文件并停止。")
                     if expected_size is None:
                         fail("源核验需要 HTTP 206 和准确的 Content-Range 总大小。")
@@ -582,88 +686,34 @@ class HTTPTransport:
                      fix="在可以访问 CNB 文件服务及其 HTTPS 重定向的终端重跑核验。")
             fail(f"CNB 下载入口核实失败: {exc}")
 
-    def _wget(self, task, output_fd, offset=0):
-        if not shutil.which("wget"):
-            fail("未找到 GNU wget。", stage="execute")
-        command = ["wget", "--no-config", "--tries=1", "--timeout=30",
-                   "--max-redirect=10", "--no-netrc", "--https-only",
-                   "--header=Accept-Encoding: identity",
-                   "--output-document", "-"]
-        if offset:
-            command.append(f"--header=Range: bytes={offset}-")
-        command.extend(["--", task.url])
-        with tempfile.TemporaryFile() as log:
-            process = subprocess.Popen(command, stdout=output_fd, stderr=log)
-            try:
-                code = process.wait()
-            except BaseException:
-                process.terminate()
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
-                raise
-            if code:
-                # Do not echo wget logs: redirected URLs can contain signed secrets.
-                fail(f"wget 单次下载失败，退出码 {code}；未自动重试。", stage="execute")
-
-    @staticmethod
-    def _combined_digest(part_fd, segment_fd):
-        digest = hashlib.sha256()
-        for fd in (part_fd, segment_fd):
-            os.lseek(fd, 0, os.SEEK_SET)
-            while True:
-                chunk = os.read(fd, CHUNK)
-                if not chunk:
-                    break
-                digest.update(chunk)
-        return digest.hexdigest()
-
-    def transfer(self, task, fd, resume, slot=None):
-        if not resume:
-            os.ftruncate(fd, 0)
-            os.lseek(fd, 0, os.SEEK_SET)
-            self._wget(task, fd)
-            return
-
-        if slot is None:
-            fail("安全续传缺少已打开的目标目录。", stage="execute")
-        # Never let wget append directly to the verified prefix. Download the
-        # remainder to an unlinked file in the model filesystem, validate the
-        # combined object, and only then append it to the persistent .part.
-        segment_name = task.filename + ".segment." + os.urandom(8).hex()
-        segment_fd = slot.open(segment_name, os.O_RDWR | os.O_CREAT | os.O_EXCL)
-        slot.unlink(segment_name)
+    def transfer(self, task, workspace):
+        command = [self.aria2 or ensure_aria2(), "--no-conf", "--no-netrc=true",
+                   "--check-certificate=true", "--http-accept-gzip=false",
+                   "--follow-torrent=false", "--follow-metalink=false",
+                   "--max-tries=1", "--connect-timeout=30", "--timeout=30",
+                   "--allow-overwrite=false", "--auto-file-renaming=false",
+                   "--continue=true", "--always-resume=true", "--auto-save-interval=1",
+                   "--file-allocation=none", "--split=4", "--max-connection-per-server=4",
+                   "--min-split-size=4M", "--dir=.", f"--out={PAYLOAD}", "--", task.url]
+        # aria2 needs path-based I/O for the payload and control file. Anchor its
+        # working directory to the private Linux directory already opened above.
+        process = subprocess.Popen(command, cwd=f"/proc/self/fd/{workspace.fd}",
+                                   pass_fds=(workspace.fd,), stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   start_new_session=True)
         try:
-            self._wget(task, segment_fd, task.partial_size)
-            segment_size = os.fstat(segment_fd).st_size
-            expected = task.size_bytes - task.partial_size
-            if segment_size != expected:
-                fail("续传响应大小不等于远端对象剩余长度；原部分文件保持不变。",
-                     stage="execute")
-            os.lseek(segment_fd, 0, os.SEEK_SET)
-            if looks_like_error(os.read(segment_fd, 4096)):
-                fail("续传响应是 HTML 或 Git LFS 指针；原部分文件保持不变。",
-                     stage="execute")
-            if self._combined_digest(fd, segment_fd) != task.sha256:
-                fail("续传组合内容的 SHA-256 不匹配；原部分文件保持不变。",
-                     stage="execute")
-            os.lseek(fd, 0, os.SEEK_END)
-            os.lseek(segment_fd, 0, os.SEEK_SET)
-            while True:
-                chunk = os.read(segment_fd, CHUNK)
-                if not chunk:
-                    break
-                view = memoryview(chunk)
-                while view:
-                    written = os.write(fd, view)
-                    if written <= 0:
-                        fail("追加续传内容时写入失败。", stage="execute")
-                    view = view[written:]
-            os.fsync(fd)
-        finally:
-            os.close(segment_fd)
+            code = process.wait()
+        except BaseException:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+            raise
+        if code:
+            # Command output may contain signed CDN URLs.
+            fail(f"aria2c 下载失败，退出码 {code}。", stage="execute")
 
 
 def preflight(root, tasks, operation, transport):
@@ -683,8 +733,10 @@ def preflight(root, tasks, operation, transport):
                         fail("删除目标不存在。")
                     task.mode = "delete"
                     continue
+                workspace = slot.stat(task.workspace_name) if slot else None
+                task.snapshots[task.workspace_name] = snapshot(workspace) if workspace else None
                 if target is not None:
-                    if partial is not None or state_file is not None:
+                    if partial is not None or state_file is not None or workspace is not None:
                         fail("正式文件与部分文件或状态同时存在，必须先人工核实。")
                     st, sha = file_digest(slot, task.filename)
                     if st.st_size != task.size_bytes or sha != task.sha256:
@@ -713,10 +765,16 @@ def preflight(root, tasks, operation, transport):
                     fail("状态文件存在但对应部分文件缺失。")
                 else:
                     task.mode = "new"
+                if workspace is not None:
+                    with slot.workspace(task.workspace_name) as staging:
+                        inspect_workspace(staging, task)
             if operation == "download":
-                resume = task.mode == "resume" and task.partial_size > 0
-                transport.probe(task, task.partial_size if resume else min(4096, task.size_bytes),
-                                task.partial_sha256 if resume else None)
+                if task.mode == "resume_aria2":
+                    transport.probe(task, min(4096, task.size_bytes), require_range=True)
+                else:
+                    resume = task.mode == "resume" and task.partial_size > 0
+                    transport.probe(task, task.partial_size if resume else min(4096, task.size_bytes),
+                                    task.partial_sha256 if resume else None)
         except BatchError as exc:
             if exc.item is None:
                 exc.item = task.describe()
@@ -725,31 +783,70 @@ def preflight(root, tasks, operation, transport):
             fail(f"本地路径或文件预检失败: {exc}", item=task.describe())
 
 
-def assert_unchanged(slot, task):
-    for name, before in task.snapshots.items():
+def assert_unchanged(slot, snapshots):
+    for name, before in snapshots.items():
         st = slot.stat(name)
         if (snapshot(st) if st else None) != before:
             fail(f"预检后文件状态改变，停止操作: {name}", stage="execute")
 
 
-def save_state(slot, task):
-    name = task.filename + ".part"
-    st, sha = file_digest(slot, name)
+def workspace_records(slot):
+    records = {}
+    for name in (PAYLOAD, CONTROL):
+        if slot.stat(name) is not None:
+            st, digest = file_digest(slot, name)
+            records[name] = {"size_bytes": st.st_size, "sha256": digest}
+    return records
+
+
+def inspect_workspace(slot, task):
+    names = (PAYLOAD, CONTROL, CHECKPOINT, *WORK_TEMPS)
+    if set(slot.names()).difference(names):
+        fail("aria2 暂存目录包含无法识别的文件。")
+    task.work_snapshots = {}
+    for name in names:
+        st = slot.stat(name)
+        if st is not None:
+            regular(st, name)
+        task.work_snapshots[name] = snapshot(st) if st else None
+    records = workspace_records(slot)
+    payload = records.get(PAYLOAD)
+    complete = payload == {"size_bytes": task.size_bytes, "sha256": task.sha256}
+    legacy = payload == {"size_bytes": task.partial_size, "sha256": task.partial_sha256}
+    checked_without_control = CONTROL not in records and (complete or legacy)
+    if task.work_snapshots[CHECKPOINT] is not None:
+        state = read_state(slot, CHECKPOINT)
+        if (state.get("schema_version") != 1 or state.get("identity") != task.identity()
+                or (state.get("files") != records and not checked_without_control)):
+            fail("aria2 暂存状态、内容或远端对象身份不一致。")
+    elif records and not checked_without_control:
+        fail("aria2 暂存文件缺少可核实的状态。")
+    if CONTROL in records:
+        if payload is None or payload["size_bytes"] > task.size_bytes:
+            fail("aria2 控制文件缺少有效的暂存数据。")
+        task.mode = "resume_aria2"
+    elif payload and payload["size_bytes"]:
+        if complete:
+            task.mode = "finalize_aria2"
+        elif not legacy:
+            fail("aria2 暂存文件没有续传控制文件，且无法核实为旧的顺序下载前缀。")
+
+
+def save_checkpoint(slot, task):
     content = {"schema_version": 1, "identity": task.identity(),
-               "part_size": st.st_size, "part_sha256": sha}
+               "files": workspace_records(slot)}
     data = (json.dumps(content, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-    state_name = task.filename + STATE_SUFFIX
-    temp_name = state_name + "." + os.urandom(8).hex() + ".tmp"
+    temp_name = CHECKPOINT_TEMP
     fd = slot.open(temp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
     try:
         with os.fdopen(fd, "wb") as output:
             output.write(data)
             output.flush()
             os.fsync(output.fileno())
-        existing = slot.stat(state_name)
+        existing = slot.stat(CHECKPOINT)
         if existing is not None:
-            regular(existing, state_name)
-        slot.replace(temp_name, state_name)
+            regular(existing, CHECKPOINT)
+        slot.replace(temp_name, CHECKPOINT)
         slot.sync()
     except BaseException:
         if slot.stat(temp_name) is not None:
@@ -757,26 +854,37 @@ def save_state(slot, task):
         raise
 
 
-def finalize(slot, task, fd=None):
-    st, sha = file_digest(slot, task.filename + ".part")
-    if fd is not None and snapshot(st) != snapshot(os.fstat(fd)):
-        fail("部分文件路径发生替换。", stage="execute")
-    if st.st_size != task.size_bytes or sha != task.sha256:
-        fail("下载结果大小或 SHA-256 校验失败，保留 .part 和状态。", stage="execute")
-    check_fd = fd if fd is not None else slot.open(task.filename + ".part", os.O_RDONLY)
+def seed_from_legacy(slot, task, legacy, work):
+    with os.fdopen(slot.open(legacy, os.O_RDONLY), "rb") as source:
+        with os.fdopen(work.open(SEED_TEMP, os.O_WRONLY | os.O_CREAT | os.O_EXCL), "wb") as target:
+            shutil.copyfileobj(source, target, CHUNK)
+            os.fsync(target.fileno())
+    if file_digest(work, SEED_TEMP)[1] != task.partial_sha256:
+        fail("复制旧的续传前缀后 SHA-256 不一致。", stage="execute")
+    work.replace(SEED_TEMP, PAYLOAD)
+
+
+def finalize(slot, task, source, name):
+    fd = source.open(name, os.O_RDONLY)
     try:
-        os.lseek(check_fd, 0, os.SEEK_SET)
-        if looks_like_error(os.read(check_fd, 4096)):
+        regular(os.fstat(fd), name)
+        st, sha = file_digest(source, name)
+        if snapshot(st) != snapshot(os.fstat(fd)):
+            fail("部分文件路径发生替换。", stage="execute")
+        if st.st_size != task.size_bytes or sha != task.sha256:
+            fail("下载结果大小或 SHA-256 校验失败，保留暂存数据和状态。", stage="execute")
+        if looks_like_error(os.read(fd, 4096)):
             fail("下载结果是 HTML 或 Git LFS 指针。", stage="execute")
-        if fd is not None:
-            os.fsync(check_fd)
+        if LOCK_SUPPORTED:
+            os.fchmod(fd, 0o600)
+            os.fsync(fd)
+            slot.link(name, task.filename, from_slot=source)
     finally:
-        if fd is None:
-            os.close(check_fd)
-    # Atomic creation that refuses an existing target; never overwrite a model.
-    slot.link(task.filename + ".part", task.filename)
-    slot.unlink(task.filename + ".part")
-    slot.unlink(task.filename + STATE_SUFFIX)
+        os.close(fd)
+    if not LOCK_SUPPORTED:
+        slot.link(name, task.filename, from_slot=source)
+    source.unlink(name)
+    source.sync()
     slot.sync()
 
 
@@ -785,35 +893,43 @@ def execute_download(root, task, transport):
         with root.parent(task.directory) as slot:
             if slot is None:
                 fail("已验证目标的父目录消失。", stage="execute")
-            assert_unchanged(slot, task)
+            assert_unchanged(slot, task.snapshots)
         return "verified_skipped"
     with root.parent(task.directory, create=True) as slot:
-        assert_unchanged(slot, task)
-        flags = os.O_RDWR
-        if task.mode == "new":
-            flags |= os.O_CREAT | os.O_EXCL
-        fd = slot.open(task.filename + ".part", flags)
-        try:
-            regular(os.fstat(fd), task.filename + ".part")
-            save_state(slot, task)
-            if task.mode != "finalize":
+        assert_unchanged(slot, task.snapshots)
+        legacy = task.filename + ".part"
+        if task.mode == "finalize" and not task.work_snapshots:
+            finalize(slot, task, slot, legacy)
+        else:
+            with slot.workspace(task.workspace_name, create=not task.work_snapshots) as work:
+                assert_unchanged(work, task.work_snapshots)
+                for name in WORK_TEMPS:
+                    if task.work_snapshots.get(name) is not None:
+                        work.unlink(name)
+                if task.mode == "resume" and task.partial_size and work.stat(PAYLOAD) is None:
+                    seed_from_legacy(slot, task, legacy, work)
+                    save_checkpoint(work, task)
+                elif not task.work_snapshots and task.mode != "finalize_aria2":
+                    save_checkpoint(work, task)
                 try:
-                    transport.transfer(task, fd, task.partial_size > 0, slot)
-                finally:
-                    # A killed machine cannot update this ledger. On the next run
-                    # the mismatch fails closed; never guess about unknown bytes.
-                    save_state(slot, task)
-            # Production mutations are Linux-only and retain the descriptor
-            # through the hard-link finalization. The close-first branch makes
-            # injected unit tests possible on Windows, where an open handle
-            # cannot be hard-linked; the CLI never permits that mutation path.
-            if not LOCK_SUPPORTED:
-                os.close(fd)
-                fd = None
-            finalize(slot, task, fd)
-        finally:
-            if fd is not None:
-                os.close(fd)
+                    if task.mode != "finalize_aria2":
+                        transport.transfer(task, work)
+                        if work.stat(CONTROL) is not None:
+                            fail("aria2 仍有未完成的分段，保留暂存数据。", stage="execute")
+                    finalize(slot, task, work, PAYLOAD)
+                except BaseException:
+                    if slot.stat(task.filename) is None:
+                        save_checkpoint(work, task)
+                    raise
+                if work.stat(CHECKPOINT) is not None:
+                    work.unlink(CHECKPOINT)
+            slot.rmdir(task.workspace_name)
+            if task.snapshots.get(legacy) is not None:
+                slot.unlink(legacy)
+        state = task.filename + STATE_SUFFIX
+        if task.snapshots.get(state) is not None:
+            slot.unlink(state)
+        slot.sync()
     return "downloaded"
 
 
@@ -821,7 +937,7 @@ def execute_delete(root, task):
     with root.parent(task.directory) as slot:
         if slot is None:
             fail("删除目标父目录消失。", stage="execute")
-        assert_unchanged(slot, task)
+        assert_unchanged(slot, task.snapshots)
         slot.unlink(task.filename)
         slot.sync()
     return "deleted"
@@ -877,18 +993,21 @@ def run_batch(operation, comfy_root, inputs, *, dry_run=False, transport=None):
         report["counts"]["total"] = len(tasks)
         if not dry_run:
             require_linux()
-            if operation == "download" and transport is None and not shutil.which("wget"):
-                fail("Linux 环境缺少 GNU wget。")
         with SafeRoot(comfy_root) as root:
             selected_transport = transport if transport is not None else HTTPTransport()
             preflight(root, tasks, operation, selected_transport)
-            report["tasks"] = [dict(task.describe(), action=task.mode) for task in tasks]
+            report["tasks"] = [dict(task.describe(), action=task.mode.partition("_")[0])
+                               for task in tasks]
             if dry_run:
                 report["status"], report["phase"] = "preview", "preflight"
                 report["not_executed"] = [task.describe() for task in tasks]
                 report["counts"]["not_executed"] = len(tasks)
                 return report
             executing, report["phase"] = True, "execute"
+            if operation == "download" and transport is None and any(
+                    task.mode not in ("skip", "finalize_aria2")
+                    and (task.mode != "finalize" or task.work_snapshots) for task in tasks):
+                selected_transport.aria2 = ensure_aria2()
             for current in tasks:
                 try:
                     outcome = (execute_download(root, current, selected_transport)
@@ -908,7 +1027,7 @@ def run_batch(operation, comfy_root, inputs, *, dry_run=False, transport=None):
         report["phase"] = error.stage
         report["failure"] = {"stage": error.stage, "item": error.item,
                              "reason": error.reason, "fix": error.fix,
-                             "changes": "已完成项不会回滚；当前 .part/状态以及已创建目录会保留。"
+                              "changes": "已完成项不会回滚；暂存数据、状态以及已创建目录会保留。"
                                         if executing else "只读预检失败，未创建模型目录或修改模型文件。"}
         report["counts"]["failed"] = 1
         completed = {entry["file"] for entry in report["completed"]}

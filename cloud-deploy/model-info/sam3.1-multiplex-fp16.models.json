@@ -5,7 +5,7 @@
     {
       "component": "checkpoint",
       "filename": "sam3.1_multiplex_fp16.safetensors",
-      "directory": "models/checkpoint/${sam3_1}",
+      "directory": "models/checkpoints/${sam3_1}",
       "precision": "fp16",
       "url": "https://cnb.cool/ai-models/Comfy-Org/sam3.1/-/lfs/9ba99c92703c2e8b4f47de2d34a539bb8e18923049e238b780d70dbe6368eb03?name=sam3.1_multiplex_fp16.safetensors",
       "size_bytes": 1745546848,

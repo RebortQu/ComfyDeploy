@@ -50,9 +50,9 @@ class FakeTransport:
         self.probes = []
         self.transfers = []
 
-    def probe(self, task, length, expected_prefix_sha256=None):
+    def probe(self, task, length, expected_prefix_sha256=None, *, require_range=False):
         data = self.payloads[task.filename]
-        self.probes.append((task.filename, length, expected_prefix_sha256))
+        self.probes.append((task.filename, length, expected_prefix_sha256, require_range))
         if expected_prefix_sha256 is not None:
             self.assert_prefix(data[:length], expected_prefix_sha256)
 
@@ -61,17 +61,26 @@ class FakeTransport:
         if hashlib.sha256(data).hexdigest() != expected:
             model_batch.fail("fake prefix mismatch")
 
-    def transfer(self, task, fd, resume, slot=None):
+    def transfer(self, task, workspace):
+        resume = workspace.stat("payload") is not None
         self.transfers.append((task.filename, resume))
-        if task.filename == self.fail_transfer:
-            model_batch.fail("simulated transfer failure", stage="execute")
         data = self.payloads[task.filename]
-        if resume:
-            offset = os.lseek(fd, 0, os.SEEK_END)
-        else:
-            os.ftruncate(fd, 0)
-            offset = os.lseek(fd, 0, os.SEEK_SET)
-        os.write(fd, data[offset:])
+        if task.filename == self.fail_transfer:
+            fd = workspace.open("payload", os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+            with os.fdopen(fd, "wb") as output:
+                output.write(data[:len(data) // 2])
+            control_fd = workspace.open("payload.aria2", os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+            with os.fdopen(control_fd, "wb") as control:
+                control.write(b"simulated aria2 control state")
+            model_batch.fail("simulated transfer failure", stage="execute")
+        fd = workspace.open("payload", os.O_RDWR | os.O_CREAT)
+        with os.fdopen(fd, "r+b") as output:
+            prefix = output.read()
+            if prefix != data[:len(prefix)]:
+                model_batch.fail("fake staged prefix mismatch", stage="execute")
+            output.write(data[len(prefix):])
+        if workspace.stat("payload.aria2") is not None:
+            workspace.unlink("payload.aria2")
 
 
 class ModelBatchTests(unittest.TestCase):
@@ -464,6 +473,46 @@ class ModelBatchTests(unittest.TestCase):
         self.assertEqual(data, (parent / "resume.bin").read_bytes())
         self.assertEqual([("resume.bin", True)], transport.transfers)
 
+    def test_interrupted_aria2_download_resumes_before_publishing(self):
+        filename = "interrupted.bin"
+        data = b"model payload split across multiple transfer steps"
+        manifest = write_manifest(self.manifests / "interrupted.models.json", [entry(filename, data)])
+        target = self.comfy / "models" / "checkpoints" / filename
+        transport = FakeTransport({filename: data}, fail_transfer=filename)
+
+        report = self.run_mutation("download", [manifest], transport)
+        self.assertEqual("failed", report["status"], report)
+        self.assertEqual("execute", report["phase"])
+        self.assertFalse(target.exists())
+        self.assertEqual([(filename, False)], transport.transfers)
+
+        transport.fail_transfer = None
+        report = self.run_mutation("download", [manifest], transport)
+        self.assertEqual("success", report["status"], report)
+        self.assertEqual(data, target.read_bytes())
+        self.assertEqual([(filename, False), (filename, True)], transport.transfers)
+        self.assertEqual((filename, len(data), None, True), transport.probes[-1])
+        self.assertEqual([target], list(target.parent.iterdir()))
+
+    def test_incorrect_resumed_bytes_are_not_published(self):
+        filename = "incorrect.bin"
+        data = b"model payload split across multiple transfer steps"
+        manifest = write_manifest(self.manifests / "incorrect.models.json", [entry(filename, data)])
+        target = self.comfy / "models" / "checkpoints" / filename
+        transport = FakeTransport({filename: data}, fail_transfer=filename)
+        report = self.run_mutation("download", [manifest], transport)
+        self.assertEqual("failed", report["status"], report)
+
+        transport.fail_transfer = None
+        transport.payloads[filename] = data[:-1] + b"!"
+        report = self.run_mutation("download", [manifest], transport)
+        self.assertEqual("failed", report["status"], report)
+        self.assertEqual("execute", report["phase"])
+        self.assertIn("SHA-256", report["failure"]["reason"])
+        self.assertEqual([(filename, False), (filename, True)], transport.transfers)
+        self.assertFalse(target.exists())
+        self.assertTrue(target.with_name(filename + ".aria2-work").is_dir())
+
     def test_mismatched_existing_file_is_preserved(self):
         data = b"expected"
         manifest = write_manifest(self.manifests / "existing.models.json", [entry("x.bin", data)])
@@ -485,6 +534,60 @@ class ModelBatchTests(unittest.TestCase):
         self.assertEqual("preview", report["status"])
         self.assertFalse((self.comfy / "models").exists())
         self.assertEqual([], transport.transfers)
+
+    def test_dry_run_does_not_install_aria2(self):
+        manifest = write_manifest(self.manifests / "preview.models.json", [entry("p.bin", b"preview")])
+        with mock.patch.object(model_batch.HTTPTransport, "probe") as probe, \
+             mock.patch.object(model_batch, "ensure_aria2") as ensure_aria2:
+            report = model_batch.run_batch("download", self.comfy, [manifest], dry_run=True)
+        self.assertEqual("preview", report["status"], report)
+        probe.assert_called_once()
+        ensure_aria2.assert_not_called()
+
+
+class Aria2SetupTests(unittest.TestCase):
+    def test_existing_aria2_skips_installation(self):
+        with mock.patch.object(model_batch.shutil, "which", return_value="/bin/aria2c") as which, \
+             mock.patch.object(model_batch.subprocess, "run") as run:
+            self.assertEqual(os.path.abspath("/bin/aria2c"), model_batch.ensure_aria2())
+        which.assert_called_once_with("aria2c")
+        run.assert_not_called()
+
+    def test_apt_updates_indexes_before_installing_aria2(self):
+        with mock.patch.object(model_batch.shutil, "which", side_effect=[None, "/bin/apt-get", "/bin/aria2c"]), \
+             mock.patch.object(model_batch.os, "geteuid", return_value=0, create=True), \
+             mock.patch.object(model_batch.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
+            self.assertEqual(os.path.abspath("/bin/aria2c"), model_batch.ensure_aria2())
+        self.assertEqual([
+            ["/bin/apt-get", "update"],
+            ["/bin/apt-get", "install", "-y", "aria2"],
+        ], [call.args[0] for call in run.call_args_list])
+
+    def test_apt_install_runs_after_index_update_failure(self):
+        with mock.patch.object(model_batch.shutil, "which", side_effect=[None, "/bin/apt-get", "/bin/aria2c"]), \
+             mock.patch.object(model_batch.os, "geteuid", return_value=0, create=True), \
+             mock.patch.object(model_batch.subprocess, "run", side_effect=[
+                 mock.Mock(returncode=100), mock.Mock(returncode=0),
+             ]) as run:
+            self.assertEqual(os.path.abspath("/bin/aria2c"), model_batch.ensure_aria2())
+        self.assertEqual([
+            ["/bin/apt-get", "update"],
+            ["/bin/apt-get", "install", "-y", "aria2"],
+        ], [call.args[0] for call in run.call_args_list])
+
+    def test_apt_install_reports_failed_update_and_install(self):
+        with mock.patch.object(model_batch.shutil, "which", side_effect={"apt-get": "/bin/apt-get"}.get), \
+             mock.patch.object(model_batch.os, "geteuid", return_value=0, create=True), \
+             mock.patch.object(model_batch.subprocess, "run", side_effect=[
+                 mock.Mock(returncode=100), mock.Mock(returncode=101),
+             ]) as run:
+            with self.assertRaises(model_batch.BatchError) as error:
+                model_batch.ensure_aria2()
+        self.assertEqual("execute", error.exception.stage)
+        self.assertIn("刷新索引退出码 100", str(error.exception))
+        self.assertIn("安装退出码 101", str(error.exception))
+        self.assertIn("aria2", error.exception.fix)
+        self.assertEqual(2, run.call_count)
 
 
 if __name__ == "__main__":

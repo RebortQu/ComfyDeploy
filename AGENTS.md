@@ -26,12 +26,12 @@
 
 ## 批量下载与删除
 
-- 部署时上传整个 `cloud-deploy/`。在云端的 `cloud-deploy/` 目录运行 `scripts/download.sh` 和 `scripts/delete.sh`，其中下载需要 GNU Wget。先确认 `--comfy-root` 指向已存在的 ComfyUI 根目录，对所有输入清单及目标做只读预检。任一项失败，整批停止。具体命令见 [云端用法](model-management/references/cloud-usage.md)。
-- 下载前先运行 `--dry-run`。通过后按清单下载，完成时校验完整文件的大小和 SHA-256。只在验证通过后建立最终文件；不覆盖已有但未通过验证的正式文件。续传必须验证本地部分文件及远端对象仍与清单一致。
+- 部署时上传整个 `cloud-deploy/`。在云端的 `cloud-deploy/` 目录运行 `scripts/download.sh` 和 `scripts/delete.sh`。先确认 `--comfy-root` 指向已存在的 ComfyUI 根目录，对所有输入清单及目标做只读预检。任一项失败，整批停止。具体命令见 [云端用法](model-management/references/cloud-usage.md)。
+- 下载前先运行 `--dry-run`。实际下载通过只读预检后，检查 `aria2c`，缺少时安装，再开始传输。`--dry-run`、来源核验和删除都不安装 `aria2c`。新下载和续传均由 `aria2c` 执行。完成时以清单校验完整文件的大小和 SHA-256，通过后才原子建立正式模型文件，保留已有但未通过验证的正式文件。
 - 删除前同样先运行 `--dry-run`；仅删除清单精确列出的模型目标，不把传入的清单目录本身解释为删除目标。
 - 云端首次部署时在 `cloud-deploy/` 内先运行 `bash tests/run-linux-validation.sh`。Windows 本地测试、在线小范围探测与 Linux 实际下载是不同的验证阶段，汇报时分别说明。
 
 ## 工具与汇报
 
-- 下载脚本由 Python 调用 GNU Wget。实际执行时使用这套脚本和已经核实的正式清单。
+- 下载脚本由 Python 调用 `aria2c`。实际执行时使用这套脚本和已经核实的正式清单。
 - 回复用户时列出每个组件的文件名、精度、CNB 文件页或下载入口、目标位置及核实依据；明确说明已完成的验证阶段和未执行的实际操作。凭据只用本地正常配置，不写入链接、清单或日志。
