@@ -5,8 +5,9 @@
 
 ```text
 cloud-deploy/
-├── model-info/     模型清单（*.models.json）
-├── custom_nodes/   自定义节点安装脚本
+├── artifacts/      独立 Git 仓库
+│   ├── model-info/ 模型清单（*.models.json）
+│   └── custom_nodes/ 自定义节点安装脚本
 ├── scripts/        模型下载、删除与清单辅助工具
 └── tests/          测试文件
 
@@ -30,7 +31,7 @@ git clone https://github.com/RebortQu/ComfyDeploy
 
 ## 根据案例生成模型清单
 
-在本项目中向 AI 助手提供模型资料、所需精度和目标位置，生成的模型清单保存到 `cloud-deploy/model-info/`。
+在本项目中向 AI 助手提供模型资料、所需精度和目标位置，生成的模型清单保存到 `cloud-deploy/artifacts/model-info/`。
 
 ### 案例一：复制ComfyUI官方工作流的模型信息
 
@@ -68,7 +69,7 @@ git clone https://github.com/RebortQu/ComfyDeploy
 
 ~~~
 
-在cloud-deploy/model-info/目录生成qwen-image-2.1.models.json)，包含以下三个 BF16 模型文件：
+在cloud-deploy/artifacts/model-info/目录生成qwen-image-2.1.models.json)，包含以下三个 BF16 模型文件：
 
 | 组件 | 文件名 | 目标目录 |
 | --- | --- | --- |
@@ -84,7 +85,7 @@ git clone https://github.com/RebortQu/ComfyDeploy
 
 > https://huggingface.co/Comfy-Org/sam3.1/blob/main/checkpoints/sam3.1_multiplex_fp16.safetensors放在/workspace/ComfyUI/models/checkpoints
 
-在cloud-deploy/model-info/目录生成sam3.1-multiplex-fp16.models.json
+在cloud-deploy/artifacts/model-info/目录生成sam3.1-multiplex-fp16.models.json
 
 ### 案例三：指定模型子目录
 
@@ -139,7 +140,7 @@ git clone https://github.com/RebortQu/ComfyDeploy
 
 ## 云端环境
 
-将整个 `cloud-deploy/` 上传到 Linux（云端）某个目录下。以下假设部署目录为 `/workspace/cloud-deploy`，已有的 ComfyUI 根目录为 `/workspace/ComfyUI`，按实际位置替换。
+克隆主仓库后，在 `cloud-deploy/artifacts/` 检出独立的产物仓库。将包含产物的 `cloud-deploy/` 上传到 Linux（云端），上传时排除 `artifacts/.git/`。以下假设部署目录为 `/workspace/cloud-deploy`，已有的 ComfyUI 根目录为 `/workspace/ComfyUI`，按实际位置替换。
 
 云端运行环境需要：
 
@@ -161,7 +162,7 @@ SAM 案例的清单只包含一个模型文件：
 
 ```bash
 bash scripts/download.sh --comfy-root /workspace/ComfyUI \
-  model-info/sam3.1-multiplex-fp16.models.json
+  artifacts/model-info/sam3.1-multiplex-fp16.models.json
 ```
 
 则下载该清单中的三个 BF16 模型文件。
@@ -171,7 +172,7 @@ bash scripts/download.sh --comfy-root /workspace/ComfyUI \
 传入目录时，会递归读取其中所有 `*.models.json`：
 
 ```bash
-bash scripts/download.sh --comfy-root /workspace/ComfyUI model-info/
+bash scripts/download.sh --comfy-root /workspace/ComfyUI artifacts/model-info/
 ```
 
 ## 删除模型
@@ -180,36 +181,36 @@ bash scripts/download.sh --comfy-root /workspace/ComfyUI model-info/
 
 ```bash
 bash scripts/delete.sh --comfy-root /workspace/ComfyUI \
-  model-info/sam3.1-multiplex-fp16.models.json
+  artifacts/model-info/sam3.1-multiplex-fp16.models.json
 ```
 
 ### 删除整个清单目录对应的模型
 
 ```bash
-bash scripts/delete.sh --comfy-root /workspace/ComfyUI model-info/
+bash scripts/delete.sh --comfy-root /workspace/ComfyUI artifacts/model-info/
 ```
 
 删除命令处理清单中列出的模型文件，保留清单文件和目录。
 
 ## 安装自定义节点
 
-向Codex提供一个或多个插件的 GitHub 仓库链接，即可根据仓库安装说明生成 `cloud-deploy/custom_nodes/` 下的安装脚本。多个仓库按提供顺序安装。
+向Codex提供一个或多个插件的 GitHub 仓库链接，即可根据仓库安装说明生成 `cloud-deploy/artifacts/custom_nodes/` 下的安装脚本。多个仓库按提供顺序安装。
 
 例如，可以这样提出需求：
 
 > https://github.com/kijai/ComfyUI-KJNodes
 
-在cloud-deploy/custom_nodes目录下生成install-kjnodes.sh，在部署目录中执行：
+在cloud-deploy/artifacts/custom_nodes目录下生成install-kjnodes.sh，在部署目录中执行：
 
 ```bash
-bash custom_nodes/install-kjnodes.sh /workspace/ComfyUI
+bash artifacts/custom_nodes/install-kjnodes.sh /workspace/ComfyUI
 ```
 
 如果 ComfyUI 使用虚拟环境，指定该环境的 Python 路径：
 
 ```bash
 COMFYUI_PYTHON=/workspace/ComfyUI/.venv/bin/python \
-  bash custom_nodes/install-kjnodes.sh /workspace/ComfyUI
+  bash artifacts/custom_nodes/install-kjnodes.sh /workspace/ComfyUI
 ```
 
 KJNodes 安装到 `/workspace/ComfyUI/custom_nodes/ComfyUI-KJNodes/`，依赖安装到所选的 Python 环境。
@@ -236,17 +237,17 @@ KJNodes 安装到 `/workspace/ComfyUI/custom_nodes/ComfyUI-KJNodes/`，依赖安
 
 | 权限方案 | 用途 | 可写位置 |
 | --- | --- | --- |
-| `model-run`（默认） | 日常生成、更新模型清单 | `cloud-deploy/model-info/` |
+| `model-run`（默认） | 日常生成、更新模型清单 | `cloud-deploy/artifacts/model-info/` |
 | `rules-maintenance` | 维护项目规则、工具脚本和测试 | `cloud-deploy/scripts/`、`cloud-deploy/tests/`、`model-management/`、`AGENTS.md` |
 
 ## Stop hook的设置和使用方法
 
-本项目的 Stop hook 会在 Codex 一轮回复正常结束时检查改动，并在 `agent-` 开头的分支上自动创建本地 Git 提交。
+本项目的 Stop hook 会在 Codex 一轮回复正常结束时分别检查主仓库和产物仓库。每个仓库在 `agent-` 开头的分支上有改动时会自动创建本地提交。若 `cloud-deploy/artifacts/.git/` 不存在，跳过产物仓库。
 
 仓库已包含以下文件，克隆项目时保留即可：
 
 - [.codex/hooks.json](.codex/hooks.json)：注册 Stop 事件及执行命令。
-- [.codex/hooks/stop_commit.py](.codex/hooks/stop_commit.py)：检查分支并提交项目改动。
+- [.codex/hooks/stop_commit.py](.codex/hooks/stop_commit.py)：分别检查两个仓库的分支和工作区。
 
 ### 设置方法（Windows）
 
@@ -301,14 +302,16 @@ git switch -c agent-models
 ```powershell
 git log -1 --oneline
 git status --short
+git -C cloud-deploy/artifacts log -1 --oneline
+git -C cloud-deploy/artifacts status --short
 ```
 
 成功提交的信息固定为 `chore: save Codex task changes`。没有改动时不会创建空提交；分支名不以 `agent-` 开头时直接跳过。
 
 ### 提交范围与停用
 
-- 脚本使用 `git add --all -- .` 暂存整个项目，包含已跟踪文件的修改与删除、未被忽略的新文件，以及已有暂存改动。你手工修改的项目文件也会一并提交。
-- 存在未完成的合并、变基、cherry-pick、revert 或未解决冲突时，脚本会中止。提交还需要 hook 执行环境具备 Git 索引和对象库的写入权限。
+- 脚本使用 `git add --all -- .` 暂存当前仓库的改动，包含已跟踪文件的修改与删除、未被忽略的新文件，以及已有暂存改动。你手工修改的项目文件也会一并提交。
+- 存在未完成的合并、变基、cherry-pick、revert 或未解决冲突时，脚本会跳过该仓库。提交还需要 hook 执行环境具备 Git 索引和对象库的写入权限。
 - 生成的提交保存在本地，需要同步远程时再自行推送。
 
 需要停用时，在 **Settings > Hooks** 中禁用本项目的 Stop hook；CLI 中通过 `/hooks` 禁用。Hook 的加载与审核规则见[官方 Hooks 文档](https://learn.chatgpt.com/docs/hooks)。

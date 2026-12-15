@@ -6,7 +6,8 @@ extends = ":read-only"
 
 [permissions.model-run.filesystem.":workspace_roots"]
 "." = "read"
-"cloud-deploy/model-info" = "write"
+"cloud-deploy/artifacts" = "write"
+"cloud-deploy/artifacts/.git" = "read"
 "cloud-deploy/scripts" = "read"
 "cloud-deploy/tests" = "read"
 "model-management" = "read"
@@ -20,7 +21,8 @@ extends = ":read-only"
 
 [permissions.rules-maintenance.filesystem.":workspace_roots"]
 "." = "read"
-"cloud-deploy/model-info" = "read"
+"cloud-deploy/artifacts" = "write"
+"cloud-deploy/artifacts/.git" = "read"
 "cloud-deploy/scripts" = "write"
 "cloud-deploy/tests" = "write"
 "model-management" = "write"

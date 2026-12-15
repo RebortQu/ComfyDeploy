@@ -2,7 +2,7 @@
 
 Windows 本地负责整理资料和生成清单。Linux（云端） 按清单下载或删除模型。批处理接受单个清单文件，也可以递归扫描清单目录。
 
-部署时上传项目中的 [cloud-deploy/](../cloud-deploy/)。其中的 `scripts/`、`model-info/` 和 `tests/` 分别存放批处理脚本、正式清单和首次云端验收所需的测试。为插件生成的 Bash 安装脚本放在 `custom_nodes/`。
+部署时上传项目中的 [cloud-deploy/](../cloud-deploy/)。`scripts/` 和 `tests/` 存放批处理脚本和云端验收测试。正式清单在 `artifacts/model-info/`，为插件生成的 Bash 安装脚本在 `artifacts/custom_nodes/`。部署时排除独立产物仓库的 `artifacts/.git/`。
 
 ## 选择操作
 
@@ -25,6 +25,6 @@ Windows 本地负责整理资料和生成清单。Linux（云端） 按清单下
 3. 用户明确指定文件或精度时遵守该选择。只有官方模板时，其中的精度后缀只是候选；用户未另行指定就选择同仓库中适用的最高精度版本。每个组件独立选择。
 4. 保留用户、模板或加载节点指定的真实存放目录。`directory` 相对于运行时 `--comfy-root`；只在含义明确时归一化 `./models/...` 或 `ComfyUI/models/...`。不把所有 UNet／CLIP 强制改到固定目录。用户指定子目录时，按 [清单格式](references/manifest-format.md#用户指定子目录)将其集中写入顶层 `subdirectories`，在 `models/<ComfyUI 模型类别>/` 后用 `${键名}` 引用，支持 `qwen/v2` 等多级目录；同一子目录跨类别只存一份。未说明对应文件时应用于此次任务全部模型文件，明确指定部分文件时仅应用于这些文件。未指定子目录则保留原目录并省略 `subdirectories`，AI 不得按模型名自动分类、擅自新增或修改子目录，也不批量改写本次任务以外的清单。
 5. 按模型名称、相关文本内容和链接定位每个组件的 [CNB 文件页](references/cnb.md)，再复制下载链接。仅获取或替换链接时，到此即可。
-6. 需要生成下载清单时，按 [清单格式](references/manifest-format.md) 和 [入口核验步骤](references/cnb.md#3-核验下载入口) 整理全部组件，在 `cloud-deploy/model-info/` 保存 UTF-8 正式清单，并报告每个组件的文件名、精度、镜像入口、目标位置及核实依据。同名测试需求可用文件名作为清单名主干。
+6. 需要生成下载清单时，按 [清单格式](references/manifest-format.md) 和 [入口核验步骤](references/cnb.md#3-核验下载入口) 整理全部组件，在 `cloud-deploy/artifacts/model-info/` 保存 UTF-8 正式清单，并报告每个组件的文件名、精度、镜像入口、目标位置及核实依据。同名测试需求可用文件名作为清单名主干。
 
 按用户要求执行实际下载或删除。报告时分别说明本地清单检查、在线入口探测、真实云端操作的结果。

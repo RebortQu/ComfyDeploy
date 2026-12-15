@@ -38,7 +38,8 @@ class RenderCustomNodesTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.base = Path(temporary.name)
         self.deploy = self.base / "cloud deploy"
-        self.model_dir = self.deploy / "model-info"
+        self.artifacts = self.deploy / "artifacts"
+        self.model_dir = self.artifacts / "model-info"
         self.model_dir.mkdir(parents=True)
 
     def test_rejects_invalid_repository_links_and_folder_collisions(self):
@@ -86,7 +87,7 @@ class RenderCustomNodesTests(unittest.TestCase):
                    str(plan_path), "install-plugins.sh"]
         result = subprocess.run(command, capture_output=True, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stderr)
-        script = self.deploy / "custom_nodes" / "install-plugins.sh"
+        script = self.artifacts / "custom_nodes" / "install-plugins.sh"
         original = script.read_bytes()
         self.assertTrue(original.startswith(b"#!/usr/bin/env bash\n"))
         self.assertNotIn(b"\r", original)
@@ -103,7 +104,7 @@ class RenderCustomNodesTests(unittest.TestCase):
             self.assertEqual(script.read_bytes(), original)
 
     def run_installer(self, plan, *, fail_preflight=False, existing_checkouts=()):
-        custom_nodes = self.deploy / "custom_nodes"
+        custom_nodes = self.artifacts / "custom_nodes"
         custom_nodes.mkdir()
         installer = custom_nodes / "test.sh"
         installer.write_bytes(render_install_script(plan, self.model_dir).encode("utf-8"))
@@ -253,7 +254,7 @@ test_comfy_python() {
         plan = [{"url": url, "revision": revisions[0], "steps": [{"run": "cp README.md installed.txt"}]}]
         root = self.base / "Comfy UI"
         root.mkdir()
-        installer = self.deploy / "custom_nodes" / "install.sh"
+        installer = self.artifacts / "custom_nodes" / "install.sh"
         installer.parent.mkdir()
         installer.write_bytes(render_install_script(plan, self.model_dir).encode("utf-8"))
         env = dict(os.environ, GIT_ALLOW_PROTOCOL="file", GIT_CONFIG_COUNT="1",

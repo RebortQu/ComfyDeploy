@@ -23,7 +23,7 @@ if [[ $# -ne 1 || ! -d "$1" ]]; then
     exit 1
 fi
 
-DEPLOY_ROOT="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+DEPLOY_ROOT="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 COMFY_ROOT="$(CDPATH= cd -- "$1" && pwd -P)"
 COMFYUI_PYTHON="${COMFYUI_PYTHON:-python3}"
 
@@ -121,7 +121,7 @@ def render_step(step, model_dir, manifest_paths):
                 if not manifest.is_file():
                     raise ValueError(f"Model manifest does not exist or is not a file: {manifest}")
                 manifest_paths.add(manifest)
-                arguments.append('"$DEPLOY_ROOT/model-info/"' + shlex.quote(name))
+                arguments.append('"$DEPLOY_ROOT/artifacts/model-info/"' + shlex.quote(name))
             return "    download_models " + " ".join(arguments)
     raise ValueError("Each step needs a Bash command or a nonempty list of model manifest filenames.")
 
@@ -185,7 +185,7 @@ def write_script(path, script):
     else:
         print("Bash is unavailable for the syntax check. Run bash -n before deployment.", file=sys.stderr)
 
-    path.parent.mkdir(exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
     staged = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
     try:
         with staged:
@@ -198,15 +198,15 @@ def write_script(path, script):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plan", type=pathlib.Path, help="UTF-8 JSON plan based on reviewed READMEs")
-    parser.add_argument("script_name", help="name of the .sh file to write in cloud-deploy/custom_nodes")
+    parser.add_argument("script_name", help="name of the .sh file to write in cloud-deploy/artifacts/custom_nodes")
     args = parser.parse_args()
-    deploy_root = pathlib.Path(__file__).resolve().parents[1]
+    artifacts = pathlib.Path(__file__).resolve().parents[1] / "artifacts"
     try:
         if not valid_name(args.script_name, ".sh") or pathlib.PureWindowsPath(args.script_name).is_reserved():
             raise ValueError("Choose a .sh filename without a directory path.")
         plan = decode_json(args.plan.read_bytes(), str(args.plan))
-        script = render_install_script(plan, deploy_root / "model-info")
-        output = deploy_root / "custom_nodes" / args.script_name
+        script = render_install_script(plan, artifacts / "model-info")
+        output = artifacts / "custom_nodes" / args.script_name
         write_script(output, script)
     except (BatchError, OSError, ValueError) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")

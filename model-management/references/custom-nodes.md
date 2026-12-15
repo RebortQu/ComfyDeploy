@@ -1,6 +1,6 @@
 # 根据 GitHub 仓库生成插件安装脚本
 
-一次请求生成一个 Bash 脚本，保存到 `cloud-deploy/custom_nodes/`。用户提供多个仓库时，按链接顺序审阅，并让脚本按同一顺序安装。Windows 本地生成和检查交付文件，Linux（云端）执行安装。
+一次请求生成一个 Bash 脚本，保存到 `cloud-deploy/artifacts/custom_nodes/`。用户提供多个仓库时，按链接顺序审阅，并让脚本按同一顺序安装。Windows 本地生成和检查交付文件，Linux（云端）执行安装。
 
 ## 审阅每个仓库
 
@@ -23,7 +23,7 @@ python -X utf8 -B cloud-deploy/scripts/inspect_custom_nodes.py https://github.co
 ## README 要求安装模型时
 
 1. 根据 README 确定安装所需的模型文件、精度和插件实际读取的目录。若路径相对于插件目录，例如 `weights/`，清单的 `directory` 应为 `custom_nodes/<插件目录>/weights`。若 README 指向 `ComfyUI/models/...`，填写相对于 ComfyUI 根目录的 `models/...`。
-2. 按[精度与来源](precision-and-sources.md)、[CNB 来源规程](cnb.md)和[清单格式](manifest-format.md)核实模型。整批仓库的安装要求及全部必需组件均已核实后，在 `cloud-deploy/model-info/` 生成并校验正式 `*.models.json`。缺少必需模型、来源证据或目标位置时说明具体缺项，保留原正式清单和安装脚本。
+2. 按[精度与来源](precision-and-sources.md)、[CNB 来源规程](cnb.md)和[清单格式](manifest-format.md)核实模型。整批仓库的安装要求及全部必需组件均已核实后，在 `cloud-deploy/artifacts/model-info/` 生成并校验正式 `*.models.json`。缺少必需模型、来源证据或目标位置时说明具体缺项，保留原正式清单和安装脚本。
 3. 用项目的 `scripts/download.sh` 实现 README 中安装模型的步骤。传入本次插件对应的清单文件和运行时的 `--comfy-root`，先执行 `--dry-run`，通过后再执行下载。模型必须在依赖它的后续命令之前就位。若 README 的另一条安装命令也会下载相同权重，先检查其实现，保留所需的非模型操作，避免重复下载。插件无需安装模型时，跳过清单和下载命令。
 
 ## 生成脚本
@@ -44,7 +44,7 @@ python -X utf8 -B cloud-deploy/scripts/inspect_custom_nodes.py https://github.co
 python -X utf8 -B cloud-deploy/scripts/render_custom_nodes.py plugin-plan.json install-my-nodes.sh
 ```
 
-生成器校验引用的正式模型清单，并在找到 Bash 时先运行语法检查，再将 LF 换行的脚本写入 `cloud-deploy/custom_nodes/install-my-nodes.sh`。本地缺少 Bash 时，在云端执行 `bash -n custom_nodes/install-my-nodes.sh` 检查语法。按仓库顺序向用户说明依赖步骤的依据、模型清单和目标路径。
+生成器校验引用的正式模型清单，并在找到 Bash 时先运行语法检查，再将 LF 换行的脚本写入 `cloud-deploy/artifacts/custom_nodes/install-my-nodes.sh`。本地缺少 Bash 时，在云端执行 `bash -n artifacts/custom_nodes/install-my-nodes.sh` 检查语法。按仓库顺序向用户说明依赖步骤的依据、模型清单和目标路径。
 
 ## 在 Linux（云端） 安装
 
@@ -53,5 +53,5 @@ python -X utf8 -B cloud-deploy/scripts/render_custom_nodes.py plugin-plan.json i
 ```bash
 cd /workspace/cloud-deploy
 COMFYUI_PYTHON=/workspace/ComfyUI/.venv/bin/python \
-  bash custom_nodes/install-my-nodes.sh /workspace/ComfyUI
+  bash artifacts/custom_nodes/install-my-nodes.sh /workspace/ComfyUI
 ```

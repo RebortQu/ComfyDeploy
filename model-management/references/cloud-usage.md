@@ -1,6 +1,6 @@
 # Linux（云端） 用法
 
-将项目里的 `cloud-deploy/` 整个上传到 Linux（云端）。它包含 `scripts/`、`model-info/` 和 `tests/`。下载和首次验收使用 Bash、Python 3 和 `aria2c`，删除使用 Bash 和 Python 3。Bash 脚本使用 LF 换行。
+将项目里的 `cloud-deploy/` 上传到 Linux（云端），包括 `scripts/`、`tests/` 和产物仓库里的清单及安装脚本。上传时排除 `artifacts/.git/`。下载和首次验收使用 Bash、Python 3 和 `aria2c`，删除使用 Bash 和 Python 3。Bash 脚本使用 LF 换行。
 
 用户指定的模型子目录保存在清单顶层的 `subdirectories` 对象中，相应 `directory` 用 `models/<类别>/${键名}` 引用，格式见 [用户指定子目录](manifest-format.md#用户指定子目录)。例如 `"subdirectories": {"qwen": "qwen/v2"}` 配合 `"directory": "models/diffusion_models/${qwen}"`，最终下载到 `<ComfyUI 根目录>/models/diffusion_models/qwen/v2/<模型文件名>`。跨类别的同一子目录复用同一键。脚本会在预检前解析引用，下载、删除、报告和目标去重均使用解析后的路径，无需新增命令行参数。未指定子目录的原有清单保持原目录；脚本不按模型名称自动分类。
 
@@ -16,24 +16,24 @@ bash tests/run-linux-validation.sh
 ```bash
 # 预览并用小范围请求核实下载入口
 bash scripts/download.sh --dry-run --comfy-root /workspace/ComfyUI \
-  model-info/qwen-image-2.1-bf16.models.json
+  artifacts/model-info/qwen-image-2.1-bf16.models.json
 ```
 
 下载预览通过后，再运行实际下载。
 
 ```bash
 bash scripts/download.sh --comfy-root /workspace/ComfyUI \
-  model-info/qwen-image-2.1-bf16.models.json
+  artifacts/model-info/qwen-image-2.1-bf16.models.json
 ```
 
 需要删除时，先用对应清单预览目标。
 
 ```bash
 bash scripts/delete.sh --dry-run --comfy-root /workspace/ComfyUI \
-  model-info/qwen-image-2.1-bf16.models.json
+  artifacts/model-info/qwen-image-2.1-bf16.models.json
 ```
 
-预览通过后，使用同一条删除命令并去掉 `--dry-run`。可在一个命令中传多个清单文件或目录。传入 `model-info/` 会递归处理其中全部 `*.models.json`，不跟随目录符号链接。相同目标且内容一致时会去重；冲突会让整批预检失败。
+预览通过后，使用同一条删除命令并去掉 `--dry-run`。可在一个命令中传多个清单文件或目录。传入 `artifacts/model-info/` 会递归处理其中全部 `*.models.json`，不跟随目录符号链接。相同目标且内容一致时会去重；冲突会让整批预检失败。
 
 实际下载通过只读预检后才检查 `aria2c`，缺少时通过系统包管理器安装。支持 apt-get、dnf、yum、apk、zypper 和 pacman，使用 root 权限或免交互的 `sudo`。安装失败时整批停止。`--dry-run`、`verify-sources` 和删除操作均无需安装 `aria2c`。
 
@@ -58,7 +58,7 @@ Windows 仅用于清单检查和 `--dry-run`；真实修改要求 Linux 的目�
 已上传的副本可在云端 `cloud-deploy/` 目录修复，只转换 Bash 文件行尾，不修改清单或模型：
 
 ```bash
-find scripts tests custom_nodes -type f -name '*.sh' -exec sed -i 's/\r$//' {} +
+find scripts tests artifacts/custom_nodes -type f -name '*.sh' -exec sed -i 's/\r$//' {} +
 ```
 
 随后按上文执行首次 Linux 验收与下载 `--dry-run`，通过后再运行实际下载命令。

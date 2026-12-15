@@ -57,7 +57,7 @@ python -B -c "import json, sys; sys.path.insert(0, 'cloud-deploy/scripts'); from
 已有一个或多个待复验的 JSON 时，可批量检查全部入口。命令固定，最后的路径换成本次清单文件或目录。每个入口最多读取 4 KiB，并把响应中的精确字节数与 JSON 比较。成功报告包含稳定入口、摘要和本次在线探测时间。
 
 ```powershell
-python -X utf8 -B cloud-deploy/scripts/model_batch.py verify-sources cloud-deploy/model-info
+python -X utf8 -B cloud-deploy/scripts/model_batch.py verify-sources cloud-deploy/artifacts/model-info
 ```
 
 `verify-sources` 只读取清单与公开 HTTPS 响应，可在没有 ComfyUI 的 Windows 或 Linux 环境运行。Linux 上使用 `python3`。报告的 `verified_at` 是这组探测的完成时间。将报告写入清单时，用该时间填写 `entry_probe.checked_at`。当前终端返回 `WinError 10013` 时，可在已有 CNB 网络访问权限的终端运行。

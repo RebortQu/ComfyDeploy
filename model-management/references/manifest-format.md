@@ -1,6 +1,6 @@
 # 模型清单格式 v1
 
-正式清单保存在 `cloud-deploy/model-info/`，使用 UTF-8 JSON，文件名以 `*.models.json` 结尾。脚本只读取数据，不能通过 `source` 或 `eval` 执行清单。
+正式清单保存在 `cloud-deploy/artifacts/model-info/`，使用 UTF-8 JSON，文件名以 `*.models.json` 结尾。脚本只读取数据，不能通过 `source` 或 `eval` 执行清单。
 
 ## 必需字段
 
@@ -66,7 +66,7 @@
 在项目根目录用生产解析器做本地结构检查。命令固定，最后的参数换成待检查的清单文件或目录。
 
 ```powershell
-python -B -c "import sys; sys.path.insert(0, 'cloud-deploy/scripts'); from model_batch import load_tasks; print('Valid entries:', len(load_tasks(sys.argv[1:])))" 'cloud-deploy/model-info/实际清单.models.json'
+python -B -c "import sys; sys.path.insert(0, 'cloud-deploy/scripts'); from model_batch import load_tasks; print('Valid entries:', len(load_tasks(sys.argv[1:])))" 'cloud-deploy/artifacts/model-info/实际清单.models.json'
 ```
 
 这条命令只读取和解析清单。入口响应和云端目标另按 [云端用法](cloud-usage.md)预检。
