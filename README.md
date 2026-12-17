@@ -11,10 +11,13 @@ cloud-deploy/
 ├── scripts/        模型下载、删除与清单辅助工具
 └── tests/          测试文件
 
-model-management/   项目操作指南和参考文档
-AGENTS.md           AI 助手的项目工作约定
+cloud-deploy-release/  Windows 生成到Linux(云端)发布副本
+export-cloud-deploy.bat  生成发布到Linux云(端发)的版本
+model-management/       项目操作指南和参考文档
+AGENTS.md               AI 助手的项目工作约定
 ```
-## 克隆并创建Codex项目
+
+## 克隆并创建 Codex 项目
 
 ### 1. 克隆仓库
 
@@ -23,6 +26,16 @@ AGENTS.md           AI 助手的项目工作约定
 ```powershell
 git clone https://github.com/RebortQu/ComfyDeploy
 ```
+
+项目根目录的 Git 仓库管理项目代码和文档。`cloud-deploy/artifacts/` 可以单独建 Git 仓库，管理模型清单和节点安装脚本的版本。两个仓库各自有分支和提交记录。
+
+首次使用产物版本管理时，在 `cloud-deploy/artifacts/` 中运行 `git init`。也可以直接从项目根目录运行下面的命令。
+
+```powershell
+git init cloud-deploy/artifacts
+```
+
+如果已有产物仓库，可以将它检出到这个目录，继续使用原来的产物和提交记录。
 
 ### 2. 在 Codex 中创建项目
 
@@ -138,20 +151,16 @@ git clone https://github.com/RebortQu/ComfyDeploy
 
 下载、删除和 `--dry-run` 都会解析清单中的子目录引用。完整字段及限制见 [模型清单格式](model-management/references/manifest-format.md#用户指定子目录)。
 
-## 云端环境
+## 在 Windows 生成云端发布版
 
-克隆主仓库后，在 `cloud-deploy/artifacts/` 检出独立的产物仓库。将包含产物的 `cloud-deploy/` 上传到 Linux（云端），上传时排除 `artifacts/.git/`。以下假设部署目录为 `/workspace/cloud-deploy`，已有的 ComfyUI 根目录为 `/workspace/ComfyUI`，按实际位置替换。
+1. 在 Windows 更新本次部署所需的模型清单和节点安装脚本。
+2. 双击项目根目录的 [export-cloud-deploy.bat](export-cloud-deploy.bat)，生成或刷新 `cloud-deploy-release/`。发布版包含部署脚本和当前产物，已排除 Git 元数据。复制失败时会保留上一次的发布版。
+3. 将 `cloud-deploy-release/` 上传到 Linux（云端）。主仓库会忽略这个本地发布目录。
 
-云端运行环境需要：
-
-- Python 3
-- 可自动检查有没有aria2，如没有则自动安装
-- Git
-
-以下命令均在部署目录内执行：
+云端需要 Bash、Python 3 和 Git。下载脚本会在缺少 aria2 时尝试安装。以下示例将发布版上传到了 `/workspace/cloud-deploy-release`，ComfyUI 根目录为 `/workspace/ComfyUI`。执行命令时使用实际路径。
 
 ```bash
-cd /workspace/cloud-deploy
+cd /workspace/cloud-deploy-release
 ```
 
 ## 下载模型
@@ -164,8 +173,6 @@ SAM 案例的清单只包含一个模型文件：
 bash scripts/download.sh --comfy-root /workspace/ComfyUI \
   artifacts/model-info/sam3.1-multiplex-fp16.models.json
 ```
-
-则下载该清单中的三个 BF16 模型文件。
 
 ### 下载整个清单目录中的模型
 
@@ -225,7 +232,6 @@ KJNodes 安装到 `/workspace/ComfyUI/custom_nodes/ComfyUI-KJNodes/`，依赖安
 - 测试了单个json模型文件下载、无需配套模型的自定义节点安装。一个目录的模型批量下载、单个模型删除、一个目录的模型批量删除、带配套模型的自定义节点安装未测试，及自动化测试
 - 在其他环境配置codex hook未测试
 - c站模型不能下载
-- 产物提交和代码提交分离
 
 ## 项目权限设置
 
@@ -237,67 +243,41 @@ KJNodes 安装到 `/workspace/ComfyUI/custom_nodes/ComfyUI-KJNodes/`，依赖安
 
 | 权限方案 | 用途 | 可写位置 |
 | --- | --- | --- |
-| `model-run`（默认） | 日常生成、更新模型清单 | `cloud-deploy/artifacts/model-info/` |
-| `rules-maintenance` | 维护项目规则、工具脚本和测试 | `cloud-deploy/scripts/`、`cloud-deploy/tests/`、`model-management/`、`AGENTS.md` |
+| `model-run`（默认） | 生成和更新模型清单、节点安装脚本 | `cloud-deploy/artifacts/` |
+| `rules-maintenance` | 维护产物、项目规则、工具脚本和测试 | `cloud-deploy/artifacts/`、`cloud-deploy/scripts/`、`cloud-deploy/tests/`、`model-management/`、`AGENTS.md` |
 
-## Stop hook的设置和使用方法
+两套方案都将产物仓库的 Git 元数据设为只读。
 
-本项目的 Stop hook 会在 Codex 一轮回复正常结束时分别检查主仓库和产物仓库。每个仓库在 `agent-` 开头的分支上有改动时会自动创建本地提交。若 `cloud-deploy/artifacts/.git/` 不存在，跳过产物仓库。
+## Codex 自动提交
 
-仓库已包含以下文件，克隆项目时保留即可：
+启用 Stop hook 后，每次 Codex 修改文件并正常结束一轮任务，主仓库和产物仓库都会各自检查当前分支和改动。任一仓库只要当前分支名以 `agent-` 开头且有文件改动，就会在该仓库自动生成本地提交。两个仓库都满足条件时，各提交一次。
 
-- [.codex/hooks.json](.codex/hooks.json)：注册 Stop 事件及执行命令。
-- [.codex/hooks/stop_commit.py](.codex/hooks/stop_commit.py)：分别检查两个仓库的分支和工作区。
+### 在 Windows 上启用
 
-### 设置方法（Windows）
-
-1. 确认已安装 Git、Python 3 和 Python Launcher。在 PowerShell 中检查：
-
-   ```powershell
-   git --version
-   py -3 --version
-   ```
-
-   Windows 下的 hook 使用 `py -3` 启动 Python；其他平台使用 `python3`。
-```
-
-3. 设置信任此项目。在 PowerShell 中打开用户级 Codex 配置：
-
-   ```powershell
-   notepad "$env:USERPROFILE\.codex\config.toml"
-```
-
-   在文件末尾添加以下内容，将路径替换为实际克隆位置：
+1. 在 PowerShell 运行 `git --version` 和 `py -3 --version`，确认 Git 和 Python 启动器可用。
+2. 在 Codex 中信任项目。需要手动设置信任时，打开用户目录下的 `.codex/config.toml`，将下面的路径替换为项目的实际位置。如果设置了 `CODEX_HOME`，使用该目录中的 `config.toml`。已有同一路径的项目配置时，只更新其 `trust_level`。
 
    ```toml
-   [projects.'D:\StableDiffusion\cloud\ComfyDeploy']
+   [projects.'D:\Projects\ComfyDeploy']
    trust_level = "trusted"
    ```
 
-   若已有同一路径的项目配置节，只修改该节的 `trust_level`，保留其他设置。这里编辑的是用户目录下的配置文件；信任设置须写入该文件。若设置了 `CODEX_HOME`，则编辑该目录中的 `config.toml`。配置项见[官方配置参考](https://learn.chatgpt.com/docs/config-file/config-reference)。
+   如果以前关闭过 Hooks，在用户配置的 `[features]` 表中将 `hooks` 设为 `true`。
+3. 重新打开 Codex 项目，在 **Settings > Hooks** 中审阅并启用本项目的 Stop hook。使用 Codex CLI 时，可通过 `/hooks` 设置。
 
-4. Hooks 默认开启。如果此前关闭过，在用户级配置的 `[features]` 表中设为：
+### 为任务选择分支
 
-   ```toml
-   [features]
-   hooks = true
-   ```
-
-   已有 `[features]` 表时，在现有表中修改或添加 `hooks`，保留表内其他设置。
-
-5. 保存配置并重新打开 Codex，进入本项目。点击输入框附近的 **Review hooks（审阅 Hooks）**，或打开 **Settings > Hooks（设置 > Hooks）**，找到来源为本项目 `.codex/hooks.json` 的 Stop hook，审阅命令后将其设为信任并启用。使用 Codex CLI 时，可输入 `/hooks` 完成同样的操作。Hook 定义更新后需要重新审核。
-
-### 使用方法
-
-在项目根目录创建用于任务的分支，名称以 `agent-` 开头，例如：
+在项目根目录，按需要为对应仓库创建 `agent-` 分支。
 
 ```powershell
-git switch -c agent-models
+# 主仓库
+git switch -c agent-project
+
+# 产物仓库
+git -C cloud-deploy/artifacts switch -c agent-models
 ```
 
-随后在 Codex 中使用该分支完成模型清单、节点脚本或其他项目修改。每轮回复正常结束时，hook 会检查并提交改动。
-
-完成后可在项目根目录查看结果：
+完成任务后，可以分别查看两个仓库的最新提交和工作区状态。
 
 ```powershell
 git log -1 --oneline
@@ -306,12 +286,6 @@ git -C cloud-deploy/artifacts log -1 --oneline
 git -C cloud-deploy/artifacts status --short
 ```
 
-成功提交的信息固定为 `chore: save Codex task changes`。没有改动时不会创建空提交；分支名不以 `agent-` 开头时直接跳过。
+自动提交会包含该仓库当前的改动，包括手动修改。遇到未完成的合并、变基或冲突时，会跳过该仓库的提交。需要和其他人同步时，可以再将本地提交推送到各自的远程仓库。
 
-### 提交范围与停用
-
-- 脚本使用 `git add --all -- .` 暂存当前仓库的改动，包含已跟踪文件的修改与删除、未被忽略的新文件，以及已有暂存改动。你手工修改的项目文件也会一并提交。
-- 存在未完成的合并、变基、cherry-pick、revert 或未解决冲突时，脚本会跳过该仓库。提交还需要 hook 执行环境具备 Git 索引和对象库的写入权限。
-- 生成的提交保存在本地，需要同步远程时再自行推送。
-
-需要停用时，在 **Settings > Hooks** 中禁用本项目的 Stop hook；CLI 中通过 `/hooks` 禁用。Hook 的加载与审核规则见[官方 Hooks 文档](https://learn.chatgpt.com/docs/hooks)。
+可在 **Settings > Hooks** 或 CLI 的 `/hooks` 中停用自动提交。 [Codex Hooks 文档](https://learn.chatgpt.com/docs/hooks)

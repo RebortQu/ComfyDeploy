@@ -1,2 +1,4 @@
 自己看/**
 /cloud-deploy/artifacts/
+/cloud-deploy-release/
+/.cloud-deploy-release-*/
